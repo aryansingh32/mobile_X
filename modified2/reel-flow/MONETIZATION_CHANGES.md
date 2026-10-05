@@ -70,3 +70,26 @@ deliberate: a client-side-only "you've dismissed 3 ads, wait 5 minutes"
 counter would reset the moment someone cleared app storage or reinstalled,
 and wouldn't survive multi-device abuse. The backend signal is tied to the
 authenticated user, not the device.
+
+## ⚠️ Android is production-ready for AdMob. iOS is NOT.
+
+As of the production ad-unit audit, every Android ad ID (app ID + all
+per-placement ad unit IDs, in `app.json`, `AndroidManifest.xml`, the
+backend's `seedAdConfig.ts`, and the app's bundled `defaultConfig.ts`) is
+the real publisher account (`ca-app-pub-9240675969662866`), not a test ID.
+`TestIds.*` only ever reaches a build when `__DEV__` is true, which RN sets
+to `false` in release builds.
+
+`app.json`'s `react-native-google-mobile-ads` plugin `iosAppId` is still
+**Google's public sample test App ID**
+(`ca-app-pub-3940256099942544~1458002511`) — left there deliberately
+because there is no real iOS AdMob app yet and no real iOS ad unit IDs
+exist anywhere in this codebase. JSON has no comment syntax, hence this
+note living here instead of inline.
+
+**Do not run `eas build -p ios` / `expo prebuild -p ios` for a real release
+until this is replaced.** To go live on iOS: create a real app in the
+AdMob console, get its App ID + one ad unit ID per placement (same set as
+`PROD_AD_UNITS` in `src/store/defaultConfig.ts`), then update both
+`app.json`'s `iosAppId` and the `ios` field on every entry in
+`PROD_AD_UNITS` — mirroring exactly how the Android side is already wired.

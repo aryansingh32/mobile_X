@@ -499,7 +499,6 @@ export const ShortItem = React.memo(forwardRef<ShortItemHandle, ShortItemProps>(
               cacheEnabled
               cacheMode="LOAD_DEFAULT"
               androidLayerType="hardware"
-              renderToHardwareTextureAndroid
               domStorageEnabled
               startInLoadingState={false}
               overScrollMode="never"

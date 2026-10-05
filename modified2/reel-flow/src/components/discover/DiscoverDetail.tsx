@@ -13,6 +13,7 @@ import { triggerHaptic } from '../../utils/haptics';
 import { useAdPlacement } from '../../hooks/useAdPlacement';
 import { useAdUnitId } from '../../hooks/useAdUnitId';
 import { NativeAdCard } from '../ads/NativeAdCard';
+import { useAdsAvailable } from '../../utils/adSdk';
 import { MOTION } from '../../constants/theme';
 
 interface Props {
@@ -40,6 +41,7 @@ export const DiscoverDetail: React.FC<Props> = ({ data, layout, onClose }) => {
   const insets = useSafeAreaInsets();
   const { isAdPlaying } = useAppStore(useShallow(s => ({ isAdPlaying: s.isAdPlaying })));
   const { config: bannerPlacement } = useAdPlacement('news_article_banner');
+  const adsAvailable = useAdsAvailable();
   const adUnitId = useAdUnitId(bannerPlacement?.adUnitKey ?? 'NEWS_BANNER', TestIds.BANNER);
   const nativeAdUnitId = useAdUnitId('NATIVE', TestIds.NATIVE);
   const [isVisible, setIsVisible] = useState(false);
@@ -226,17 +228,23 @@ export const DiscoverDetail: React.FC<Props> = ({ data, layout, onClose }) => {
               </Animated.View>
             ) : null}
 
-            {!isAdPlaying ? <NativeAdCard unitId={nativeAdUnitId} /> : null}
+            {/* One ad per article. A native card directly under the "Read Full
+                Article" button with an MREC banner stacked right below it put
+                two adjacent ads on a short page — an AdMob "ads outnumber
+                content" / accidental-click risk. The banner is preferred; the
+                native card is the fallback when the banner placement is off. */}
+            {!isAdPlaying && adsAvailable && !(adUnitId && bannerPlacement?.enabled !== false) ? (
+              <View style={{ marginTop: 16 }}>
+                <NativeAdCard unitId={nativeAdUnitId} />
+              </View>
+            ) : null}
 
             {/* Banner Ad Section */}
-            {!isAdPlaying && adUnitId && (
+            {!isAdPlaying && adUnitId && adsAvailable && bannerPlacement?.enabled !== false && (
               <View style={styles.bannerAdContainer}>
                 <BannerAd
                   unitId={adUnitId}
                   size={BannerAdSize.MEDIUM_RECTANGLE}
-                  requestOptions={{
-                    requestNonPersonalizedAdsOnly: true,
-                  }}
                 />
               </View>
             )}

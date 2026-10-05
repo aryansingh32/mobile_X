@@ -5,8 +5,15 @@ import {
   deleteOfferwallTask,
   getOfferwallCompletions,
   getOfferwallTasks,
+  reviewOfferwallCompletion,
   updateOfferwallTask,
 } from '../services/api';
+
+const STATUS_STYLES: Record<string, string> = {
+  PENDING: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+  CREDITED: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
+  REJECTED: 'bg-red-500/15 text-red-300 border-red-500/40',
+};
 
 const TASK_TYPES = ['INSTALL', 'SURVEY', 'VIDEO', 'SIGNUP', 'REVIEW', 'OTHER'];
 
@@ -28,6 +35,7 @@ const OfferwallTasksPage = () => {
   const [showModal, setShowModal] = useState(false);
   const [editingTask, setEditingTask] = useState<any>(null);
   const [selectedTask, setSelectedTask] = useState<any>(null);
+  const [reviewingId, setReviewingId] = useState<number | null>(null);
   const [formData, setFormData] = useState(blankForm);
 
   useEffect(() => {
@@ -61,6 +69,25 @@ const OfferwallTasksPage = () => {
     } catch (err) {
       console.error(err);
       setCompletions([]);
+    }
+  };
+
+  // Approving is what actually credits the coins — completion alone is just a
+  // client-side claim with nothing verifying it.
+  const handleReview = async (completion: any, action: 'APPROVE' | 'REJECT') => {
+    const verb = action === 'APPROVE' ? `credit ${completion.rewardCoins} coins to` : 'reject this claim from';
+    const who = completion.user?.name || completion.user?.email || `user #${completion.userId}`;
+    if (!window.confirm(`Are you sure you want to ${verb} ${who}?`)) return;
+
+    setReviewingId(completion.id);
+    try {
+      await reviewOfferwallCompletion(completion.id, action);
+      if (selectedTask) await fetchCompletions(selectedTask.id);
+      await fetchTasks();
+    } catch (err: any) {
+      window.alert(err?.response?.data?.error || 'Failed to review this completion.');
+    } finally {
+      setReviewingId(null);
     }
   };
 
@@ -209,15 +236,51 @@ const OfferwallTasksPage = () => {
                 <button onClick={() => setSelectedTask(null)} className="text-gray-400 hover:text-white"><X size={20} /></button>
               </div>
 
+              <p className="text-xs text-gray-500 mb-3 leading-relaxed">
+                Completions are self-reported by the app — nothing verifies them. Coins are credited
+                only when you approve a claim below.
+              </p>
+
               <div className="max-h-[480px] overflow-y-auto divide-y divide-[#333]">
-                {completions.map((completion) => (
-                  <div key={completion.id} className="py-3">
-                    <div className="font-semibold text-white text-sm">{completion.user?.name || completion.user?.email || `user #${completion.userId}`}</div>
-                    <div className="text-xs text-gray-500">
-                      +{completion.rewardCoins} coins · {new Date(completion.completedAt).toLocaleString()}
+                {completions.map((completion) => {
+                  const status = completion.status || 'PENDING';
+                  return (
+                    <div key={completion.id} className="py-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-white text-sm truncate">
+                            {completion.user?.name || completion.user?.email || `user #${completion.userId}`}
+                          </div>
+                          <div className="text-xs text-gray-500">
+                            {completion.rewardCoins} coins · {new Date(completion.completedAt).toLocaleString()}
+                          </div>
+                        </div>
+                        <span className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded border ${STATUS_STYLES[status] ?? STATUS_STYLES.PENDING}`}>
+                          {status}
+                        </span>
+                      </div>
+
+                      {status === 'PENDING' && (
+                        <div className="flex gap-2 mt-2">
+                          <button
+                            onClick={() => handleReview(completion, 'APPROVE')}
+                            disabled={reviewingId === completion.id}
+                            className="flex-1 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold py-1.5 rounded flex items-center justify-center gap-1"
+                          >
+                            <Check size={13} /> Approve &amp; credit
+                          </button>
+                          <button
+                            onClick={() => handleReview(completion, 'REJECT')}
+                            disabled={reviewingId === completion.id}
+                            className="flex-1 bg-[#2A2A2A] hover:bg-[#333] disabled:opacity-50 text-red-300 text-xs font-bold py-1.5 rounded border border-[#333] flex items-center justify-center gap-1"
+                          >
+                            <X size={13} /> Reject
+                          </button>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
                 {completions.length === 0 && <div className="py-8 text-center text-gray-500">No one has completed this task yet.</div>}
               </div>
             </>

@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 
 import AdminLogin from './pages/AdminLogin';
-import { getMe } from './services/api';
+import { getMe, adminLogout, clearSession, getStoredToken, getStoredUser, storeSession } from './services/api';
 import Dashboard from './pages/Dashboard';
 import UsersPage from './pages/Users';
 import LiveTracking from './pages/Live';
@@ -53,7 +53,7 @@ import OfferwallTasks from './pages/OfferwallTasks';
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID;
 
 const Sidebar = ({ onLogout }: { onLogout: () => void }) => {
-  const adminUser = JSON.parse(localStorage.getItem('adminUser') || '{}');
+  const adminUser = getStoredUser() || {};
 
   return (
     <div className="sidebar overflow-y-auto">
@@ -129,19 +129,20 @@ const App = () => {
   const [authState, setAuthState] = useState<'loading' | 'authenticated' | 'denied' | 'anonymous'>('loading');
 
   useEffect(() => {
-    const token = localStorage.getItem('adminToken');
+    const token = getStoredToken();
     if (!token || token === 'dummy-admin-token') {
+      // Also clear anything a previous localStorage-based build left behind.
+      clearSession();
       setAuthState('anonymous');
       return;
     }
     getMe()
       .then((res) => {
-        localStorage.setItem('adminUser', JSON.stringify(res.data.data));
+        storeSession(token, res.data.data);
         setAuthState('authenticated');
       })
       .catch(() => {
-        localStorage.removeItem('adminToken');
-        localStorage.removeItem('adminUser');
+        clearSession();
         setAuthState('denied');
       });
   }, []);
@@ -151,9 +152,12 @@ const App = () => {
   };
 
   const handleLogout = () => {
-    localStorage.removeItem('adminToken');
-    localStorage.removeItem('adminUser');
-    setAuthState('anonymous');
+    // Revoke the session server-side too, so the token can't be replayed if
+    // it was captured before sign-out. Local state is cleared either way.
+    adminLogout().catch(() => undefined).finally(() => {
+      clearSession();
+      setAuthState('anonymous');
+    });
   };
 
   if (!GOOGLE_CLIENT_ID) {

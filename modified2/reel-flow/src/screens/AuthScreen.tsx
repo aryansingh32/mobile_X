@@ -186,7 +186,7 @@ export const AuthScreen = () => {
           await applyReferralCode(savedReferral);
           await AsyncStorage.removeItem('pendingReferralCode');
         } catch (err) {
-          console.error('Failed to apply referral:', err);
+          // Best effort: the user can still enter the code in Refer & Earn.
         }
       }
     } catch (error: any) {
@@ -195,7 +195,13 @@ export const AuthScreen = () => {
       if (error.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
         Alert.alert('Error', 'Google Play Services not available or outdated');
       } else {
-        Alert.alert('Login Failed', error.message || 'Something went wrong. Please try again.');
+        // Prefer the server's own message (banned account, unverified email,
+        // identity conflict); axios's "Request failed with status code 403"
+        // is meaningless to a user.
+        const serverMessage = error?.response?.data?.error;
+        const message = serverMessage
+          || (!error?.response ? 'Could not reach the server. Check your connection and try again.' : 'Something went wrong. Please try again.');
+        Alert.alert('Login Failed', message);
       }
     } finally {
       setLoading(false);

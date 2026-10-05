@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { getAllUsers, adjustUserBalance, updateUserMetrics, bulkUpdateUsers, getWithdrawals, processWithdrawal, getFraudLogs, resolveFraud, getSystemLogs, getMe } from '../controllers/adminController';
-import { authenticate, authorizeAdmin, authorizeFinanceAdmin, authorizeFraudAnalyst, authorizeSuperAdmin } from '../middlewares/authMiddleware';
+import { getAllUsers, adjustUserBalance, updateUserMetrics, bulkUpdateUsers, getWithdrawals, processWithdrawal, getFraudLogs, resolveFraud, getSystemLogs, getMe, revokeUserAdminSessions } from '../controllers/adminController';
+import { authenticateAdmin, authorizeAdmin, authorizeFinanceAdmin, authorizeFraudAnalyst, authorizeSuperAdmin } from '../middlewares/authMiddleware';
 import {
   getAllConfig, updateConfig,
   getRssSources, createRssSource, updateRssSource, deleteRssSource,
@@ -12,7 +12,9 @@ import {
 
 const router = Router();
 
-router.use(authenticate, authorizeAdmin);
+// Admin-audience token required — a mobile app token is rejected here even
+// if its user holds an admin role. See services/tokenService.ts.
+router.use(authenticateAdmin, authorizeAdmin);
 
 router.get('/me', getMe);
 
@@ -20,6 +22,7 @@ router.get('/users', authorizeFraudAnalyst, getAllUsers);
 router.post('/users/:userId/balance', authorizeFinanceAdmin, adjustUserBalance);
 router.post('/users/:userId/metrics', authorizeFraudAnalyst, updateUserMetrics);
 router.post('/users/bulk-action', authorizeFraudAnalyst, bulkUpdateUsers);
+router.post('/users/:userId/revoke-sessions', authorizeSuperAdmin, revokeUserAdminSessions);
 
 router.get('/withdrawals', authorizeFinanceAdmin, getWithdrawals);
 router.post('/withdrawals/:withdrawalId/process', authorizeFinanceAdmin, processWithdrawal);
@@ -177,7 +180,7 @@ router.post('/affiliate/purchases/:id/credit', authorizeFinanceAdmin, creditAffi
 // Offerwall task catalog
 import {
   getAdminOfferwallTasks, createOfferwallTask, updateOfferwallTask, deleteOfferwallTask,
-  getOfferwallCompletions,
+  getOfferwallCompletions, reviewOfferwallCompletion,
 } from '../controllers/offerwallAdminController';
 
 router.get('/offerwall/tasks', authorizeFinanceAdmin, getAdminOfferwallTasks);
@@ -185,5 +188,6 @@ router.post('/offerwall/tasks', authorizeFinanceAdmin, createOfferwallTask);
 router.put('/offerwall/tasks/:id', authorizeFinanceAdmin, updateOfferwallTask);
 router.delete('/offerwall/tasks/:id', authorizeFinanceAdmin, deleteOfferwallTask);
 router.get('/offerwall/completions', authorizeFinanceAdmin, getOfferwallCompletions);
+router.post('/offerwall/completions/:id/review', authorizeFinanceAdmin, reviewOfferwallCompletion);
 
 export default router;

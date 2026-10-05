@@ -1,10 +1,13 @@
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, KeyboardAvoidingView, Platform } from 'react-native';
+import { Animated, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, KeyboardAvoidingView, Platform } from 'react-native';
+import { COLORS, MOTION } from '../constants/theme';
+import { AuroraBackdrop, useFloatLoop } from '../components/ui/depth';
 import { Image } from 'expo-image';
 import { useAppStore } from '../store/useAppStore';
 import { useConfigStore } from '../store/useConfigStore';
+import { getTabBarClearance } from '../components/BottomNavBar';
 import AnimatedProgressBar from '../components/ui/AnimatedProgressBar';
 import CoinCounter from '../components/ui/CoinCounter';
 import RewardCard from '../components/ui/RewardCard';
@@ -16,7 +19,10 @@ import { useContent } from '../hooks/useContent';
 import RedemptionSuccessScreen from './RedemptionSuccessScreen';
 import { useToast } from '../components/ui/Toast';
 import { VIBIcon } from '../components/ui/VIBIcon';
-import { RewardedAd, RewardedAdEventType, AdEventType, TestIds } from 'react-native-google-mobile-ads';
+import { RewardedAdEventType, AdEventType, TestIds } from 'react-native-google-mobile-ads';
+import { buildRewardedAd, preloadRewardedAd as preloadRewarded, AD_LOAD_TIMEOUT_MS } from '../utils/rewardedAd';
+import { loadAdWhenReady } from '../utils/adSdk';
+import { scheduleBalanceResync } from '../utils/rewardSync';
 import { useAdPlacement, isAdPenalized, getAdPenaltyRemainingSeconds } from '../hooks/useAdPlacement';
 import { useAdUnitId } from '../hooks/useAdUnitId';
 import { reportAdEvent } from '../api/config';
@@ -85,6 +91,16 @@ const WalletCatalogCardImpl = ({
   );
 };
 const WalletCatalogCard = React.memo(WalletCatalogCardImpl);
+
+// Hoisted to module scope so AuroraBackdrop's React.memo actually holds —
+// inline literals would be new objects on every WalletScreen render, and
+// this screen re-renders on balance, ad-state and redemption-form changes.
+const HERO_GRADIENT = ['#241B00', '#141008', COLORS.bg_card] as const;
+const HERO_GRADIENT_STOPS = [0, 0.55, 1] as const;
+const HERO_BLOBS = [
+  { size: 300, color: COLORS.yellow, intensity: 0.07, top: -140, right: -90 },
+  { size: 220, color: COLORS.orange, intensity: 0.05, top: 40, left: -110 },
+];
 
 export const WalletScreen = React.memo(() => {
   const mountedRef = React.useRef(true);
@@ -176,18 +192,22 @@ export const WalletScreen = React.memo(() => {
   const preloadWalletRewardedAd = () => {
     if (!walletRewardAdUnitId || !deviceId) return;
     preloadedWalletAdReadyRef.current = false;
-    const ad = RewardedAd.createForAdRequest(walletRewardAdUnitId, {
-      requestNonPersonalizedAdsOnly: true,
-      serverSideVerificationOptions: {
-        customData: `${useAppStore.getState().user?.id || 0}:${deviceId || 'null'}:REWARDED`
-      }
+    preloadRewarded({
+      kind: 'rewarded',
+      unitId: walletRewardAdUnitId,
+      adType: 'REWARDED',
+      deviceId,
+      onReady: (ad) => {
+        preloadedWalletAdRef.current = ad;
+        preloadedWalletAdReadyRef.current = true;
+      },
+      onExpire: (ad) => {
+        if (preloadedWalletAdRef.current === ad) {
+          preloadedWalletAdRef.current = null;
+          preloadedWalletAdReadyRef.current = false;
+        }
+      },
     });
-    const unsub = ad.addAdEventListener(RewardedAdEventType.LOADED, () => {
-      preloadedWalletAdRef.current = ad;
-      preloadedWalletAdReadyRef.current = true;
-      unsub();
-    });
-    ad.load();
   };
 
   useEffect(() => {
@@ -221,93 +241,123 @@ export const WalletScreen = React.memo(() => {
       sessionId,
     });
 
-    const ad =
-      preloadedWalletAdReadyRef.current && preloadedWalletAdRef.current
-        ? preloadedWalletAdRef.current
-        : RewardedAd.createForAdRequest(walletRewardAdUnitId, {
-            requestNonPersonalizedAdsOnly: true,
-            serverSideVerificationOptions: {
-              customData: `${useAppStore.getState().user?.id || 0}:${deviceId || 'null'}:REWARDED`
-            }
-          });
-    const wasPreloaded = preloadedWalletAdReadyRef.current;
+    const preloadedAd = preloadedWalletAdReadyRef.current ? preloadedWalletAdRef.current : null;
     preloadedWalletAdRef.current = null;
     preloadedWalletAdReadyRef.current = false;
 
-    const showAd = () => {
-      reportAdEvent({
-        placementKey: 'wallet_rewarded_card',
-        adType: 'REWARDED',
-        eventType: 'LOADED',
-        screen: 'WALLET',
-        sessionId,
+    const run = (ad: any, wasPreloaded: boolean) => {
+      let settled = false;
+      let loadTimer: ReturnType<typeof setTimeout> | null = null;
+      const clearLoadTimer = () => { if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; } };
+
+      const showAd = () => {
+        clearLoadTimer();
+        reportAdEvent({
+          placementKey: 'wallet_rewarded_card',
+          adType: 'REWARDED',
+          eventType: 'LOADED',
+          screen: 'WALLET',
+          sessionId,
+        });
+        setIsWalletAdLoading(false);
+        ad.show();
+      };
+
+      const fail = (error?: any) => {
+        if (settled) return;
+        settled = true;
+        clearLoadTimer();
+        reportAdEvent({
+          placementKey: 'wallet_rewarded_card',
+          adType: 'REWARDED',
+          eventType: 'FAILED_TO_LOAD',
+          screen: 'WALLET',
+          sessionId,
+          errorCode: error?.message,
+        });
+        setAdPlaying(false);
+        setIsWalletAdLoading(false);
+        showToast('Ad not available right now. Try again later.', 'info');
+        u1(); u2(); u3(); u4();
+        preloadWalletRewardedAd();
+      };
+
+      const u1 = ad.addAdEventListener(RewardedAdEventType.LOADED, showAd);
+      const u2 = ad.addAdEventListener(RewardedAdEventType.EARNED_REWARD, () => {
+        // SSV credits server-side; optimistic UI update, reconciled below.
+        updateBalance(rewardedCoinAmount);
+        incrementAdCount();
+        // Balance changed server-side (pending SSV) — don't serve a stale cached
+        // profile the next time this screen (re)fetches it.
+        invalidateCached('wallet:profile');
+        scheduleBalanceResync();
+        setCoinRain({ visible: true, amount: rewardedCoinAmount });
+        setWalletAdClaimed(true);
+        if (walletAdCooldownTimerRef.current) clearTimeout(walletAdCooldownTimerRef.current);
+        if (walletAdCooldownIntervalRef.current) clearInterval(walletAdCooldownIntervalRef.current);
+        setWalletAdCooldownRemaining(walletAdCooldownSeconds);
+        walletAdCooldownIntervalRef.current = setInterval(() => {
+          setWalletAdCooldownRemaining((seconds) => {
+            if (seconds <= 1) {
+              if (walletAdCooldownIntervalRef.current) clearInterval(walletAdCooldownIntervalRef.current);
+              return 0;
+            }
+            return seconds - 1;
+          });
+        }, 1000);
+        walletAdCooldownTimerRef.current = setTimeout(() => setWalletAdClaimed(false), walletAdCooldownSeconds * 1000);
+        reportAdEvent({
+          placementKey: 'wallet_rewarded_card',
+          adType: 'REWARDED',
+          eventType: 'EARNED_REWARD',
+          screen: 'WALLET',
+          sessionId,
+        });
       });
-      setIsWalletAdLoading(false);
-      ad.show();
+      const u3 = ad.addAdEventListener(AdEventType.CLOSED, () => {
+        settled = true;
+        clearLoadTimer();
+        reportAdEventWithPenaltyCheck({
+          placementKey: 'wallet_rewarded_card',
+          adType: 'REWARDED',
+          eventType: 'DISMISSED',
+          screen: 'WALLET',
+          sessionId,
+        });
+        setAdPlaying(false);
+        setIsWalletAdLoading(false);
+        u1(); u2(); u3(); u4();
+        preloadWalletRewardedAd();
+      });
+      const u4 = ad.addAdEventListener(AdEventType.ERROR, fail);
+
+      if (wasPreloaded) {
+        showAd();
+      } else {
+        loadTimer = setTimeout(() => fail(new Error('ad load timed out')), AD_LOAD_TIMEOUT_MS);
+        loadAdWhenReady(ad, () => fail(new Error('ads unavailable')));
+      }
     };
 
-    const u1 = ad.addAdEventListener(RewardedAdEventType.LOADED, showAd);
-    const u2 = ad.addAdEventListener(RewardedAdEventType.EARNED_REWARD, async () => {
-      // SSV handles the authoritative DB update; optimistic UI update here.
-      updateBalance(rewardedCoinAmount);
-      incrementAdCount();
-      trackEvent('AD_WATCHED', 1);
-      // Balance changed server-side (pending SSV) — don't serve a stale cached
-      // profile the next time this screen (re)fetches it.
-      invalidateCached('wallet:profile');
-      setCoinRain({ visible: true, amount: rewardedCoinAmount });
-      setWalletAdClaimed(true);
-      if (walletAdCooldownTimerRef.current) clearTimeout(walletAdCooldownTimerRef.current);
-      if (walletAdCooldownIntervalRef.current) clearInterval(walletAdCooldownIntervalRef.current);
-      setWalletAdCooldownRemaining(walletAdCooldownSeconds);
-      walletAdCooldownIntervalRef.current = setInterval(() => {
-        setWalletAdCooldownRemaining((seconds) => {
-          if (seconds <= 1) {
-            if (walletAdCooldownIntervalRef.current) clearInterval(walletAdCooldownIntervalRef.current);
-            return 0;
-          }
-          return seconds - 1;
-        });
-      }, 1000);
-      walletAdCooldownTimerRef.current = setTimeout(() => setWalletAdClaimed(false), walletAdCooldownSeconds * 1000);
-      reportAdEvent({
-        placementKey: 'wallet_rewarded_card',
-        adType: 'REWARDED',
-        eventType: 'EARNED_REWARD',
-        screen: 'WALLET',
-        sessionId,
-      });
-    });
-    const u3 = ad.addAdEventListener(AdEventType.CLOSED, () => {
-      reportAdEventWithPenaltyCheck({
-        placementKey: 'wallet_rewarded_card',
-        adType: 'REWARDED',
-        eventType: 'DISMISSED',
-        screen: 'WALLET',
-        sessionId,
-      });
-      setAdPlaying(false);
-      setIsWalletAdLoading(false);
-      u1(); u2(); u3();
-      preloadWalletRewardedAd();
-    });
-    const u4 = ad.addAdEventListener(AdEventType.ERROR, (error: any) => {
+    const failNoAd = () => {
       reportAdEvent({
         placementKey: 'wallet_rewarded_card',
         adType: 'REWARDED',
         eventType: 'FAILED_TO_LOAD',
         screen: 'WALLET',
         sessionId,
-        errorCode: error?.message,
+        errorCode: 'ssv_token_unavailable',
       });
       setAdPlaying(false);
       setIsWalletAdLoading(false);
-      showToast('Ad not available right now. Try again later.', 'info');
-      u1(); u2(); u3(); u4();
-      preloadWalletRewardedAd();
-    });
+      showToast("Couldn't start the ad. Check your connection and try again.", 'info');
+    };
 
-    if (wasPreloaded) { showAd(); } else { ad.load(); }
+    if (preloadedAd) {
+      run(preloadedAd, true);
+    } else {
+      buildRewardedAd('rewarded', walletRewardAdUnitId, 'REWARDED', deviceId).then((ad) => (ad ? run(ad, false) : failNoAd()));
+    }
   };
 
   const applyProfile = (profile: any) => {
@@ -379,6 +429,61 @@ export const WalletScreen = React.memo(() => {
   };
 
   const insets = useSafeAreaInsets();
+
+  // Hero balance card had no mount-in animation at all — every other main
+  // tab (Home, Discover, Shorts) does something on entry, Wallet just
+  // popped in instantly despite showing the single most-checked number in
+  // the app. One-shot fade + slide-up, runs once per screen mount (tab
+  // switches remount this screen since App.tsx keeps tabs alive but this
+  // component itself is fresh each time the store's cached data resolves).
+  const heroFade = useRef(new Animated.Value(0)).current;
+  const heroY = useRef(new Animated.Value(16)).current;
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(heroFade, { toValue: 1, duration: MOTION.base, useNativeDriver: true }),
+      Animated.spring(heroY, { toValue: 0, useNativeDriver: true, ...MOTION.spring_soft }),
+    ]).start();
+  }, [heroFade, heroY]);
+
+  // Shared scroll position driving the hero's depth layers and its
+  // condense-on-scroll behaviour. Native-driven, so the parallax keeps up
+  // with the finger even while the catalog list is doing work.
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const onHeroScroll = useMemo(
+    () => Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true }),
+    [scrollY],
+  );
+
+  // As the catalog scrolls up, the balance block gives way to the content
+  // instead of holding a fixed third of the screen. Reads as the balance
+  // "settling" rather than a panel being clipped.
+  // Memoized so the hero's animated style keeps a stable identity across the
+  // many re-renders this screen does (balance updates, ad-loading flags,
+  // redemption form state) — otherwise every one of them rebuilds the
+  // interpolation nodes and re-attaches them natively.
+  const heroCondense = useMemo(() => {
+    const HERO_CONDENSE = 120;
+    return {
+      opacity: scrollY.interpolate({
+        inputRange: [0, HERO_CONDENSE * 0.8],
+        outputRange: [1, 0.55],
+        extrapolate: 'clamp',
+      }),
+      transform: [
+        {
+          scale: scrollY.interpolate({
+            inputRange: [0, HERO_CONDENSE],
+            outputRange: [1, 0.94],
+            extrapolate: 'clamp',
+          }),
+        },
+      ],
+    };
+  }, [scrollY]);
+
+  // The balance is the single most-looked-at number in the app — give it a
+  // slow idle drift so the hero is never perfectly still.
+  const balanceFloat = useFloatLoop(4, 11000);
 
   useEffect(() => {
     let mounted = true;
@@ -501,17 +606,31 @@ export const WalletScreen = React.memo(() => {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.container}>
-      <View style={styles.hero}>
-        <View style={styles.heroHeader}>
-          <View>
-            <Text style={styles.label}>{walletBalanceLabel}</Text>
-            <CoinCounter value={coinBalance} size="hero" />
+      <Animated.View style={[styles.hero, { paddingTop: insets.top + 16, opacity: heroFade, transform: [{ translateY: heroY }] }]}>
+        {/* depth-0 / depth-1 — the atmosphere plate. This hero used to be a
+            solid #161616 rectangle with a hairline border; the gradient and
+            the two off-canvas glow blobs give the balance something to sit
+            "in front of" instead of on top of. */}
+        <AuroraBackdrop
+          colors={HERO_GRADIENT}
+          locations={HERO_GRADIENT_STOPS}
+          scrollY={scrollY}
+          blobs={HERO_BLOBS}
+        />
+
+        {/* depth-4 — the content itself, condensing as the page scrolls. */}
+        <Animated.View style={heroCondense}>
+          <View style={styles.heroHeader}>
+            <Animated.View style={balanceFloat}>
+              <Text style={styles.label}>{walletBalanceLabel}</Text>
+              <CoinCounter value={coinBalance} size="hero" />
+            </Animated.View>
+            <View style={styles.inrPill}>
+              <IndianRupee size={16} color="#FFD700" />
+              <Text style={styles.inrPillText}>₹{(coinBalance * coinToInrRate).toFixed(2)}</Text>
+            </View>
           </View>
-          <View style={styles.inrPill}>
-            <IndianRupee size={16} color="#FFD700" />
-            <Text style={styles.inrPillText}>₹{(coinBalance * coinToInrRate).toFixed(2)}</Text>
-          </View>
-        </View>
+        </Animated.View>
         <View style={styles.thresholdCard}>
           <View style={styles.thresholdRow}>
             <Text style={styles.thresholdLabel}>Minimum redemption</Text>
@@ -526,7 +645,8 @@ export const WalletScreen = React.memo(() => {
           </View>
         </View>
 
-        {walletRewardAdUnitId ? (
+        {/* Admin can switch this placement off in Ad Placements. */}
+        {walletRewardAdUnitId && walletRewardPlacement?.enabled !== false ? (
           <View style={{ marginTop: 14 }}>
             <RewardCard
               coins={rewardedCoinAmount}
@@ -537,11 +657,17 @@ export const WalletScreen = React.memo(() => {
             />
           </View>
         ) : null}
-      </View>
+      </Animated.View>
 
       {renderTabs()}
 
-      <ScrollView style={styles.content}>
+      <Animated.ScrollView
+        style={styles.content}
+        contentContainerStyle={{ paddingBottom: getTabBarClearance(insets.bottom) }}
+        showsVerticalScrollIndicator={false}
+        onScroll={onHeroScroll}
+        scrollEventThrottle={16}
+      >
         {error ? (
           <TouchableOpacity style={styles.errorCard} onPress={() => loadData()}>
             <Text style={styles.errorText}>{error} Tap to retry.</Text>
@@ -664,7 +790,7 @@ export const WalletScreen = React.memo(() => {
           </View>
         )}
         <View style={{ height: 100 }} />
-      </ScrollView>
+      </Animated.ScrollView>
 
       {selectedItem ? (
         <View style={styles.redeemOverlay}>

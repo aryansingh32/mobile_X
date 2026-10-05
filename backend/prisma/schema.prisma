@@ -107,6 +107,7 @@ model CoinLedger {
   timestamp       DateTime @default(now())
 
   @@index([userId, timestamp])
+  @@index([userId, source, timestamp])
 }
 
 model Withdrawal {
@@ -135,6 +136,9 @@ model Withdrawal {
   // Tracking
   trackingId      String?
   trackingStatus  String?
+
+  @@index([userId, status])
+  @@index([status, requestedAt])
 }
 
 model FraudIncident {
@@ -166,6 +170,11 @@ model Missions {
   metricType  String    @default("CUSTOM") // CUSTOM, SCREENTIME_MIN, NEWS_READ, ADS_WATCHED, SHORTS_WATCHED, GAMES_PLAYED, REFERRALS, OFFERWALL
 
   userMissions UserMissions[]
+
+  // routes/telemetry.ts resolves missions by (isActive, metricType) on every
+  // telemetry flush — the most frequently executed query in the app. This
+  // table had no indexes at all, so that was a sequential scan each time.
+  @@index([isActive, metricType])
 }
 
 model UserMissions {
@@ -176,6 +185,14 @@ model UserMissions {
   mission     Missions @relation(fields: [missionId], references: [id])
   progress    Int      @default(0)
   completedAt DateTime?
+  // Start (00:00 UTC) of the period this progress belongs to. DAILY missions
+  // reset when it is older than today; null = legacy row, treated as stale.
+  periodStart DateTime?
+
+  // One progress row per user per mission. Without this, telemetry.ts's
+  // find-then-create could race with itself and give a user two rows for the
+  // same mission — and therefore two shots at the same coin reward.
+  @@unique([userId, missionId])
 }
 
 // Admin-managed offerwall task catalog, replacing the old hardcoded demo
@@ -218,8 +235,18 @@ model OfferwallCompletion {
   rewardCoins Int            // snapshotted from task.rewardCoins at completion time
   completedAt DateTime       @default(now())
 
+  // Completion is self-attested by the client — there is no third-party
+  // network verifying it — so claiming a task no longer credits coins on its
+  // own. A completion lands as PENDING and only pays out when an operator
+  // approves it, mirroring how AffiliatePurchase and Withdrawal already work.
+  status      String         @default("PENDING") // PENDING, CREDITED, REJECTED
+  adminNotes  String?
+  reviewedAt  DateTime?
+  reviewedBy  Int?
+
   @@unique([userId, taskId])
   @@index([taskId])
+  @@index([status])
 }
 
 model Badges {
@@ -704,5 +731,7 @@ model AdEvent {
   @@index([userId, timestamp])
   @@index([placementKey, eventType, timestamp])
   @@index([adType, eventType])
+  @@index([sessionId])
+  @@index([timestamp])
 }
 

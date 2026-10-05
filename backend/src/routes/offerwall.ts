@@ -5,6 +5,7 @@ import requestIp from 'request-ip';
 import prisma from '../config/db';
 import { authenticate } from '../middlewares/authMiddleware';
 import { sendServerError } from '../utils/errorResponse';
+import { recordServerMetric } from '../services/missionService';
 
 const router = Router();
 const MAX_OFFERWALL_REWARD_PER_CALL = Number(process.env.MAX_OFFERWALL_REWARD_PER_CALL || 5000);
@@ -54,11 +55,50 @@ router.get('/tasks', authenticate, async (req: any, res) => {
   }
 });
 
-// POST /api/webhooks/offerwall/complete — self-attested completion (no
-// third-party network is wired in, so this is trust-and-verify-later, same
-// model the old demo tasks used). Pays out exactly once per user per task:
-// the OfferwallCompletion unique(userId, taskId) constraint and the ledger's
-// own idempotency key both independently prevent a double-credit.
+// GET /api/webhooks/offerwall/completions — the caller's own claims.
+//
+// Needed because completions are now reviewed rather than paid instantly:
+// the task disappears from /tasks the moment it's claimed, so without this
+// the user watches it vanish with no record and no idea whether the coins
+// are coming. Returns their own rows only.
+router.get('/completions', authenticate, async (req: any, res) => {
+  try {
+    const completions = await prisma.offerwallCompletion.findMany({
+      where: { userId: req.user.id },
+      orderBy: { completedAt: 'desc' },
+      take: 50,
+      select: {
+        id: true,
+        taskTitle: true,
+        rewardCoins: true,
+        status: true,
+        completedAt: true,
+        reviewedAt: true,
+      },
+    });
+
+    const pendingCoins = completions
+      .filter((c) => c.status === 'PENDING')
+      .reduce((sum, c) => sum + c.rewardCoins, 0);
+
+    res.json({ data: completions, pendingCoins });
+  } catch (error: any) {
+    sendServerError(res, error);
+  }
+});
+
+// POST /api/webhooks/offerwall/complete — self-attested completion.
+//
+// No third-party network verifies these, so the client's word is the ONLY
+// evidence a task was done. This used to credit coins immediately, which made
+// it a straightforward faucet: any authenticated user could POST a taskId for
+// any active task and be paid without doing anything at all.
+//
+// It now records a PENDING claim and pays nothing. An operator reviews it in
+// the admin panel (Offerwall → Completions) and approves or rejects, at which
+// point the coins are credited — the same review model already used for
+// affiliate purchases and withdrawals. Genuine, network-verified rewards
+// still arrive through /postback below, which is unaffected.
 router.post('/complete', authenticate, async (req: any, res) => {
   try {
     const userId = req.user.id;
@@ -74,26 +114,39 @@ router.post('/complete', authenticate, async (req: any, res) => {
       return;
     }
 
-    const clientIp = requestIp.getClientIp(req) || 'unknown';
-
     try {
-      await prisma.$transaction(async (tx) => {
-        await tx.offerwallCompletion.create({
-          data: { userId, taskId, taskTitle: task.title, rewardCoins: task.rewardCoins },
-        });
-        await addLedgerEntry(userId, task.rewardCoins, 'OFFERWALL_TASK', clientIp, `task-${taskId}`, undefined, tx);
+      await prisma.offerwallCompletion.create({
+        data: {
+          userId,
+          taskId,
+          taskTitle: task.title,
+          rewardCoins: task.rewardCoins,
+          status: 'PENDING',
+        },
       });
     } catch (e: any) {
       if (e.code === 'P2002') {
-        // Duplicate — either the completion row or the ledger idempotency
-        // key already exists (same user, same task).
-        res.json({ message: 'Already completed', coinsEarned: 0 });
+        // unique(userId, taskId) — already claimed, whatever its review state.
+        const existing = await prisma.offerwallCompletion.findFirst({
+          where: { userId, taskId },
+          select: { status: true },
+        });
+        res.json({
+          message: existing?.status === 'CREDITED' ? 'Already credited' : 'Already submitted for review',
+          coinsEarned: 0,
+          status: existing?.status ?? 'PENDING',
+        });
         return;
       }
       throw e;
     }
 
-    res.json({ message: 'Task completed', coinsEarned: task.rewardCoins });
+    res.json({
+      message: 'Submitted for review',
+      coinsEarned: 0,
+      pendingCoins: task.rewardCoins,
+      status: 'PENDING',
+    });
   } catch (error: any) {
     sendServerError(res, error);
   }
@@ -191,7 +244,15 @@ router.all('/postback', async (req, res) => {
     const user = await prisma.user.findUnique({ where: { id: parsedUserId } });
     if (!user) return res.status(404).json({ error: 'User not found' });
     if (user.banned) return res.status(403).json({ error: 'User is banned' });
-    await addLedgerEntry(user.id, parsedAmount, 'OFFERWALL_POSTBACK', clientIp, transactionId);
+    try {
+      await addLedgerEntry(user.id, parsedAmount, 'OFFERWALL_POSTBACK', clientIp, transactionId.slice(0, 200));
+    } catch (e: any) {
+      // Networks retry postbacks; a duplicate transaction is a success, not a
+      // 500 that makes them keep retrying.
+      if (e?.code === 'P2002') return res.json({ message: 'Already processed' });
+      throw e;
+    }
+    await recordServerMetric(user.id, { OFFERWALL: 1 });
     res.json({ message: 'Offerwall reward processed successfully' });
   } catch (error: any) {
     sendServerError(res, error);

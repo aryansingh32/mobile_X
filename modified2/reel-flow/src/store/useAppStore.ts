@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { setErrorReportingUser } from '../utils/errorReporting';
 
 export interface User {
   id: number;
@@ -101,6 +102,14 @@ export interface AppState {
 
 const today = () => new Date().toISOString().split('T')[0];
 
+// Watchdog for the global "an ad is on screen" flag. Every ad flow sets it
+// before loading and must clear it from CLOSED or ERROR; if one path ever
+// misses (a failed load with no listener, an expired preload), the flag would
+// otherwise stay true and silently disable every ad trigger in the app until
+// restart. Rewarded video + end card can legitimately run ~2 minutes.
+const AD_PLAYING_WATCHDOG_MS = 3 * 60 * 1000;
+let adPlayingWatchdog: ReturnType<typeof setTimeout> | null = null;
+
 export const useAppStore = create<AppState>()(
   persist(
     (set, get) => ({
@@ -153,6 +162,8 @@ export const useAppStore = create<AppState>()(
         import('expo-secure-store').then(SecureStore => {
           SecureStore.setItemAsync('auth_token', token).catch(() => {});
         });
+        // Id only — enough to correlate a crash to an account, no PII.
+        setErrorReportingUser(user.id);
         set({
           user,
           token,
@@ -193,7 +204,26 @@ export const useAppStore = create<AppState>()(
           hasSeenTabTooltip: { ...state.hasSeenTabTooltip, [tab]: true },
         })),
 
-      setAdPlaying: (playing) => set({ isAdPlaying: playing }),
+      setAdPlaying: (playing) => {
+        if (adPlayingWatchdog) {
+          clearTimeout(adPlayingWatchdog);
+          adPlayingWatchdog = null;
+        }
+        if (playing) {
+          adPlayingWatchdog = setTimeout(() => {
+            adPlayingWatchdog = null;
+            set({ isAdPlaying: false });
+          }, AD_PLAYING_WATCHDOG_MS);
+        }
+        // Any ad ending (rewarded, interstitial, app-open) starts the global
+        // cross-placement cooldown. Only some flows called recordShown(), so a
+        // nav interstitial could fire seconds after a rewarded ad closed.
+        if (!playing && get().isAdPlaying) {
+          set({ isAdPlaying: false, lastAnyAdTimestamp: Date.now() });
+          return;
+        }
+        set({ isAdPlaying: playing });
+      },
 
       setHapticsEnabled: (enabled) => set({ hapticsEnabled: enabled }),
 
@@ -201,6 +231,10 @@ export const useAppStore = create<AppState>()(
         import('expo-secure-store').then(SecureStore => {
           SecureStore.deleteItemAsync('auth_token').catch(() => {});
         });
+        setErrorReportingUser(null);
+        // Everything account-scoped resets, not just identity: the ad penalty,
+        // daily counters and claim markers belong to the previous user and
+        // would otherwise be inherited by the next sign-in on this device.
         set({
           user: null,
           token: null,
@@ -209,6 +243,21 @@ export const useAppStore = create<AppState>()(
           xp: 0,
           level: 1,
           streak: 0,
+          lastStreakDate: null,
+          rewardedAdsWatchedToday: 0,
+          dailyAdsWatched: 0,
+          lastAdLimitResetDate: null,
+          dailyRewardsRemaining: 20,
+          dailyRewardsCap: 20,
+          todayCoinsEarned: 0,
+          streakClaimedToday: false,
+          dailyBonusAvailable: false,
+          sponsoredCardClaimedDate: null,
+          adPenaltyUntil: 0,
+          lastAnyAdTimestamp: 0,
+          isAdPlaying: false,
+          selectedInterests: [],
+          telemetryQueue: [],
         });
       },
 
@@ -247,8 +296,8 @@ export const useAppStore = create<AppState>()(
         const state = get();
         const existingIndex = state.telemetryQueue.findIndex(e => e.eventType === eventType);
         if (existingIndex >= 0) {
-          const newQueue = [...state.telemetryQueue];
-          newQueue[existingIndex].count += count;
+          // Copy the entry too — mutating it in place edits the previous state object.
+          const newQueue = state.telemetryQueue.map((e, i) => (i === existingIndex ? { ...e, count: e.count + count } : e));
           // Cap at 100 items to prevent JS thread freeze on large serialization
           set({ telemetryQueue: newQueue.slice(-100) });
         } else {
@@ -275,11 +324,11 @@ export const useAppStore = create<AppState>()(
         } catch {
           // Silently restore queue on failure — never show telemetry errors to users
           const currentState = get();
-          const restoredQueue = [...currentState.telemetryQueue];
+          const restoredQueue = currentState.telemetryQueue.map(e => ({ ...e }));
           for (const failedEvent of queue) {
             const idx = restoredQueue.findIndex(e => e.eventType === failedEvent.eventType);
-            if (idx >= 0) restoredQueue[idx].count += failedEvent.count;
-            else restoredQueue.push(failedEvent);
+            if (idx >= 0) restoredQueue[idx]!.count += failedEvent.count;
+            else restoredQueue.push({ ...failedEvent });
           }
           set({ telemetryQueue: restoredQueue });
         }
@@ -329,5 +378,3 @@ export const useAppStore = create<AppState>()(
   )
 );
 
-// We need to add setHydrated to the store. Actually, it's easier to just call useAppStore.setState({ hydrated: true }) in App.tsx or use the hook directly.
-// Let's add setHydrated to AppState.

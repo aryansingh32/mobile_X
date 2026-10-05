@@ -40,8 +40,13 @@ export const cacheMiddleware = (ttlSeconds: number) => {
   return async (req: Request, res: Response, next: NextFunction) => {
     if (req.method !== 'GET') return next();
 
+    // excludeIds is a per-user "already seen" list. It used to be stripped from
+    // the cache key, which meant the first user's exclusions shaped the cached
+    // page served to everyone else. Requests that carry one are user-specific,
+    // so they bypass the cache entirely instead of poisoning it.
+    if (req.query.excludeIds) return next();
+
     const queryForCache = { ...req.query };
-    delete queryForCache.excludeIds; // Prevent cache poisoning by stripping high-cardinality keys
     const sortedQuery = Object.keys(queryForCache).sort().reduce((acc, k) => {
       acc[k] = queryForCache[k];
       return acc;
@@ -53,7 +58,7 @@ export const cacheMiddleware = (ttlSeconds: number) => {
       const cached = await withTimeout(redisConnection.get(key));
       if (cached) {
         res.setHeader('X-Cache', 'HIT');
-        res.setHeader('Cache-Control', `public, max-age=${ttlSeconds}`);
+        res.setHeader('Cache-Control', `private, max-age=${ttlSeconds}`);
         res.setHeader('Vary', 'x-api-signature, authorization');
         res.json(JSON.parse(cached));
         return;
@@ -63,7 +68,7 @@ export const cacheMiddleware = (ttlSeconds: number) => {
       const fallback = fallbackCache.get(key);
       if (fallback && fallback.expiresAt > Date.now()) {
         res.setHeader('X-Cache', 'HIT-FALLBACK');
-        res.setHeader('Cache-Control', `public, max-age=${ttlSeconds}`);
+        res.setHeader('Cache-Control', `private, max-age=${ttlSeconds}`);
         res.setHeader('Vary', 'x-api-signature, authorization');
         res.json(fallback.data);
         return;
@@ -74,8 +79,15 @@ export const cacheMiddleware = (ttlSeconds: number) => {
     // Intercept res.json to capture and cache the response
     const originalJson = res.json.bind(res);
     res.json = (data: any) => {
+      // Only successful responses are cacheable. This previously stored
+      // whatever res.json received, so a transient 500 was replayed to every
+      // client for the whole TTL.
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        res.setHeader('Cache-Control', 'no-store');
+        return originalJson(data);
+      }
       res.setHeader('X-Cache', 'MISS');
-      res.setHeader('Cache-Control', `public, max-age=${ttlSeconds}`);
+      res.setHeader('Cache-Control', `private, max-age=${ttlSeconds}`);
       res.setHeader('Vary', 'x-api-signature, authorization');
       setFallback(key, data, ttlSeconds);
       redisConnection.set(key, JSON.stringify(data), 'EX', ttlSeconds).catch((error: any) => {

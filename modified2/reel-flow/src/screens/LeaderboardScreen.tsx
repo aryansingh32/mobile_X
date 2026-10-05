@@ -6,6 +6,7 @@ import { Trophy } from 'lucide-react-native';
 import { useAppStore } from '../store/useAppStore';
 import { COLORS, MOTION, RADIUS, SPACING, TYPOGRAPHY } from '../constants/theme';
 import ScreenHeader from '../components/ui/ScreenHeader';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Shimmer } from '../components/ui/Shimmer';
 import { VIBIcon } from '../components/ui/VIBIcon';
 
@@ -46,6 +47,7 @@ const PERIODS: { key: Period; label: string }[] = [
 ];
 
 export const LeaderboardScreen = ({ onBack }: { onBack: () => void }) => {
+  const insets = useSafeAreaInsets();
   const [period, setPeriod] = useState<Period>('week');
   const [loading, setLoading] = useState(true);
   const { user } = useAppStore(useShallow(s => ({ user: s.user })));
@@ -75,7 +77,7 @@ export const LeaderboardScreen = ({ onBack }: { onBack: () => void }) => {
         })}
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + SPACING.lg }]} showsVerticalScrollIndicator={false}>
         {loading ? (
           <View>
             {[0, 1, 2, 3, 4].map(i => (

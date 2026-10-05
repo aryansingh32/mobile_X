@@ -9,6 +9,10 @@ async function seedAppConfig() {
     { key: 'min_withdrawal_coins', value: '500' },
     { key: 'coin_to_inr_rate', value: '0.10' },
     { key: 'referral_percent', value: '10' },
+    { key: 'referral_percent_tier_1', value: '10' },
+    { key: 'referral_percent_tier_2', value: '15' },
+    { key: 'referral_percent_tier_3', value: '20' },
+    { key: 'daily_mission_bonus_coins', value: '100' },
     // Ad-farming guard (see reportAdEvent in configController.ts): if a
     // user's ratio of dismissed/abandoned rewarded ads vs earned rewards
     // crosses ad_farming_abandon_threshold (within a rolling window of
@@ -128,9 +132,12 @@ async function seedAdPlacements() {
       skipFirstNActions: 0, adUnitKey: 'NEWS_BANNER',
     },
     {
+      // Off by default: an interstitial each time the user opens Wallet is the
+      // "repeated interstitials on navigation" pattern AdMob penalizes, and it
+      // gates the screen people open to cash out. Enable deliberately, if at all.
       key: 'wallet_interstitial', screen: 'WALLET', adFormat: 'INTERSTITIAL',
-      intervalMin: 1, intervalMax: 1, cooldownSeconds: 30, maxPerSession: 10,
-      skipFirstNActions: 0, adUnitKey: 'WALLET_INTERSTITIAL',
+      intervalMin: 1, intervalMax: 1, cooldownSeconds: 600, maxPerSession: 2,
+      skipFirstNActions: 0, adUnitKey: 'WALLET_INTERSTITIAL', enabled: false,
     },
   ];
   for (const p of placements) {
@@ -207,6 +214,29 @@ async function seedContentStrings() {
     { key: 'wallet.min_redeem', screen: 'WALLET', value: 'Min redemption:', description: 'Wallet min redemption label' },
     // Global
     { key: 'global.ads_remaining', screen: 'GLOBAL', value: 'Reward videos remaining today', description: 'Label for ads remaining counter' },
+    // Marquee — social-proof chips scrolling on the auth and home screens,
+    // served by GET /api/marquee. Keys are ordered; the client splits the
+    // list in half, so row1.* land on the top row and row2.* on the bottom.
+    // These mirror the hardcoded fallback in AutoMarquee.tsx, which now only
+    // applies when nothing is seeded.
+    { key: 'marquee.row1.01', screen: 'GLOBAL', value: 'withdrawn 1000 VIB', description: 'Marquee chip' },
+    { key: 'marquee.row1.02', screen: 'GLOBAL', value: 'redeemed a hoodie', description: 'Marquee chip' },
+    { key: 'marquee.row1.03', screen: 'GLOBAL', value: 'unlocked a mystery box', description: 'Marquee chip' },
+    { key: 'marquee.row1.04', screen: 'GLOBAL', value: 'referred 5 friends', description: 'Marquee chip' },
+    { key: 'marquee.row1.05', screen: 'GLOBAL', value: '100% trusted', description: 'Marquee chip' },
+    { key: 'marquee.row1.06', screen: 'GLOBAL', value: 'won a jackpot', description: 'Marquee chip' },
+    { key: 'marquee.row1.07', screen: 'GLOBAL', value: 'redeemed premium pass', description: 'Marquee chip' },
+    { key: 'marquee.row1.08', screen: 'GLOBAL', value: 'got instant payout', description: 'Marquee chip' },
+    { key: 'marquee.row1.09', screen: 'GLOBAL', value: 'loved the rewards', description: 'Marquee chip' },
+    { key: 'marquee.row2.01', screen: 'GLOBAL', value: 'joined now', description: 'Marquee chip' },
+    { key: 'marquee.row2.02', screen: 'GLOBAL', value: 'cashed out 5000 VIB', description: 'Marquee chip' },
+    { key: 'marquee.row2.03', screen: 'GLOBAL', value: 'done feedback', description: 'Marquee chip' },
+    { key: 'marquee.row2.04', screen: 'GLOBAL', value: 'shared with friends', description: 'Marquee chip' },
+    { key: 'marquee.row2.05', screen: 'GLOBAL', value: 'referral rewarded', description: 'Marquee chip' },
+    { key: 'marquee.row2.06', screen: 'GLOBAL', value: 'redeemed success', description: 'Marquee chip' },
+    { key: 'marquee.row2.07', screen: 'GLOBAL', value: 'i liked this app', description: 'Marquee chip' },
+    { key: 'marquee.row2.08', screen: 'GLOBAL', value: 'just unlocked premium', description: 'Marquee chip' },
+    { key: 'marquee.row2.09', screen: 'GLOBAL', value: 'earned 10000 VIB', description: 'Marquee chip' },
   ];
   for (const s of strings) {
     await prisma.contentString.upsert({

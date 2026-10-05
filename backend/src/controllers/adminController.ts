@@ -1,13 +1,15 @@
 import { sendToUser } from '../services/notificationService';
 import { Request, Response } from 'express';
 import prisma from '../config/db';
-import { addLedgerEntry, getBalance } from '../services/ledgerService';
+import { payReferralCommission } from '../services/referralService';
+import { addLedgerEntry, getBalance, getBalancesForUsers } from '../services/ledgerService';
 import requestIp from 'request-ip';
 import fs from 'fs';
 import path from 'path';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { sendServerError } from '../utils/errorResponse';
+import { revokeAllAdminSessions } from '../services/tokenService';
 
 const execFileAsync = promisify(execFile);
 
@@ -110,15 +112,11 @@ export const getAllUsers = async (req: Request, res: Response) => {
       prisma.user.count({ ...(where ? { where } : {}) }),
     ]);
 
-    const userIds = users.map((u) => u.id);
-    const balances = userIds.length > 0
-      ? await prisma.coinLedger.groupBy({
-          by: ['userId'],
-          where: { userId: { in: userIds } },
-          _sum: { amount: true },
-        })
-      : [];
-    const balanceByUserId = new Map(balances.map((row) => [row.userId, row._sum.amount || 0]));
+    // Shared helper rather than a local groupBy — this list used to sum every
+    // CoinLedger row including SHADOW_-prefixed ones, so shadow-banned users
+    // showed an inflated balance that matched neither their own wallet nor
+    // the withdrawal check.
+    const balanceByUserId = await getBalancesForUsers(users.map((u) => u.id));
     const usersWithBalance = users.map((u) => ({ ...u, coins: balanceByUserId.get(u.id) || 0 }));
 
     res.json({ data: usersWithBalance, total, limit, offset });
@@ -150,29 +148,69 @@ export const bulkUpdateUsers = async (req: Request, res: Response): Promise<void
     }
 
     const ids = userIds.map((id: any) => parseInt(id, 10)).filter((id: number) => Number.isInteger(id));
-    const result = await prisma.user.updateMany({ where: { id: { in: ids } }, data: patch });
+    // Staff accounts are excluded unless a SUPER_ADMIN is acting, and nobody
+    // bulk-bans themselves: a filter that happened to match admins used to
+    // let a fraud analyst lock the whole operations team out.
+    const actor = (req as any).user;
+    const result = await prisma.user.updateMany({
+      where: {
+        id: { in: ids.filter((id: number) => id !== actor?.id) },
+        ...(actor?.role === 'SUPER_ADMIN' ? {} : { role: 'USER' }),
+      },
+      data: patch,
+    });
 
     await logAdminAction(req, 'BULK_UPDATE_USERS', `action=${action} count=${result.count} ids=${ids.slice(0, 50).join(',')}${ids.length > 50 ? '…' : ''}`);
     res.json({ message: `Applied "${action}" to ${result.count} user(s)`, count: result.count });
   } catch (error: any) { sendServerError(res, error); }
 };
 
+const MAX_ADMIN_ADJUSTMENT = Number(process.env.MAX_ADMIN_BALANCE_ADJUSTMENT || 100_000);
+
 export const adjustUserBalance = async (req: Request, res: Response): Promise<void> => {
   try {
     const { userId } = req.params;
-    const { amount, reason } = req.body;
+    const { amount, reason, requestId } = req.body;
     const parsedAmount = Number(amount);
     if (!Number.isInteger(parsedAmount) || parsedAmount === 0) {
       res.status(400).json({ error: 'Amount must be a non-zero integer' });
       return;
     }
+    // A fat-fingered extra zero mints real, withdrawable money.
+    if (Math.abs(parsedAmount) > MAX_ADMIN_ADJUSTMENT) {
+      res.status(400).json({ error: `Adjustments are limited to ±${MAX_ADMIN_ADJUSTMENT} coins per entry` });
+      return;
+    }
+    const cleanReason = typeof reason === 'string' ? reason.trim().slice(0, 500) : '';
+    if (cleanReason.length < 3) {
+      res.status(400).json({ error: 'A reason is required for balance adjustments' });
+      return;
+    }
 
     const id = parseInt(userId as string);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: 'Invalid user id' });
+      return;
+    }
     const clientIp = requestIp.getClientIp(req) || 'unknown';
 
-    await addLedgerEntry(id, parsedAmount, 'ADMIN_ADJUSTMENT', clientIp);
-    await logAdminAction(req, 'ADJUST_BALANCE', `Adjusted user ${id} by ${parsedAmount}. Reason: ${reason || 'not provided'}`);
-    
+    // Optional client requestId makes a double-clicked submit a no-op.
+    const sessionId = typeof requestId === 'string' && requestId ? `admin-adjust:${requestId.slice(0, 100)}` : undefined;
+    try {
+      await addLedgerEntry(id, parsedAmount, 'ADMIN_ADJUSTMENT', clientIp, sessionId);
+    } catch (error: any) {
+      if (error?.code === 'P2002') {
+        res.status(409).json({ error: 'This adjustment was already applied' });
+        return;
+      }
+      if (error?.statusCode === 400 || error?.message === 'User not found') {
+        res.status(400).json({ error: error.message });
+        return;
+      }
+      throw error;
+    }
+    await logAdminAction(req, 'ADJUST_BALANCE', `Adjusted user ${id} by ${parsedAmount}. Reason: ${cleanReason}`);
+
     const newBalance = await getBalance(id);
     res.json({ message: 'Balance adjusted successfully', balance: newBalance });
   } catch (error: any) { sendServerError(res, error); }
@@ -183,18 +221,47 @@ export const updateUserMetrics = async (req: Request, res: Response): Promise<vo
     const { userId } = req.params;
     const { trustScore, riskScore, banned, shadowBanned } = req.body;
     const id = parseInt(userId as string);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: 'Invalid user id' });
+      return;
+    }
+
+    const score = (v: unknown) => v === undefined || (Number.isInteger(Number(v)) && Number(v) >= 0 && Number(v) <= 100);
+    if (!score(trustScore) || !score(riskScore)) {
+      res.status(400).json({ error: 'trustScore and riskScore must be integers from 0 to 100' });
+      return;
+    }
+    if ((banned !== undefined && typeof banned !== 'boolean') || (shadowBanned !== undefined && typeof shadowBanned !== 'boolean')) {
+      res.status(400).json({ error: 'banned and shadowBanned must be booleans' });
+      return;
+    }
+
+    const actor = (req as any).user;
+    const target = await prisma.user.findUnique({ where: { id }, select: { role: true } });
+    if (!target) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+    if (target.role !== 'USER' && actor?.role !== 'SUPER_ADMIN') {
+      res.status(403).json({ error: 'Only a super admin can change another staff account' });
+      return;
+    }
+    if (id === actor?.id && (banned === true || shadowBanned === true)) {
+      res.status(400).json({ error: 'You cannot ban your own account' });
+      return;
+    }
 
     const updatedUser = await prisma.user.update({
       where: { id },
       data: {
-        ...(trustScore !== undefined && { trustScore }),
-        ...(riskScore !== undefined && { riskScore }),
+        ...(trustScore !== undefined && { trustScore: Number(trustScore) }),
+        ...(riskScore !== undefined && { riskScore: Number(riskScore) }),
         ...(banned !== undefined && { banned }),
         ...(shadowBanned !== undefined && { shadowBanned })
       }
     });
 
-    await logAdminAction(req, 'UPDATE_USER_METRICS', `Updated metrics for user ${id}`);
+    await logAdminAction(req, 'UPDATE_USER_METRICS', `Updated metrics for user ${id}: ${JSON.stringify({ trustScore, riskScore, banned, shadowBanned })}`);
     res.json({ message: 'User metrics updated', data: updatedUser });
   } catch (error: any) { sendServerError(res, error); }
 };
@@ -238,52 +305,61 @@ export const processWithdrawal = async (req: Request, res: Response): Promise<vo
     const withdrawal = await prisma.withdrawal.findUnique({ where: { id } });
     if (!withdrawal) { res.status(404).json({ error: 'Withdrawal not found' }); return; }
 
-    // If it's a PENDING -> APPROVED/REJECTED transition, use atomic guard
     if (withdrawal.status === 'PENDING' && (status === 'APPROVED' || status === 'REJECTED')) {
-      const claim = await prisma.withdrawal.updateMany({
-        where: { id, status: 'PENDING' },
-        data: { status, processedAt: new Date(), trackingId, trackingStatus },
-      });
-      if (claim.count !== 1) {
-        res.status(409).json({ error: `Withdrawal has already been ${withdrawal.status.toLowerCase()}` });
-        return;
-      }
-
-      if (status === 'REJECTED') {
-        const clientIp = requestIp.getClientIp(req) || 'unknown';
-        await addLedgerEntry(withdrawal.userId, withdrawal.amountCoins, 'WITHDRAWAL_REFUND', clientIp, `withdrawal:${id}`);
-      } else if (status === 'APPROVED') {
-        // Handle manual voucher code
-        if (voucherCode && withdrawal.catalogItemId) {
-           await prisma.catalogCode.create({
-             data: {
-               catalogItemId: withdrawal.catalogItemId,
-               code: voucherCode,
-               status: 'ISSUED',
-               withdrawalId: id,
-               issuedAt: new Date(),
-               note: 'Manually issued by admin'
-             }
-           });
-        }
-        
-        const referral = await prisma.referral.findFirst({
-          where: { referredId: withdrawal.userId }, include: { referrer: true },
-        });
-        if (referral) {
-          const tierPercentages: Record<number, number> = { 1: 0.10, 2: 0.15, 3: 0.20 };
-          const percentage = tierPercentages[referral.tier] ?? 0.10;
-          const referrerBonus = Math.floor(withdrawal.amountCoins * percentage);
-
-          if (referrerBonus > 0) {
-            await addLedgerEntry(referral.referrerId, referrerBonus, `REFERRAL_TIER_${referral.tier}_BONUS`, 'system', `withdrawal:${id}`);
+      // Status flip, refund / voucher issue and referral commission commit or
+      // roll back together. They used to be separate writes, so a failure in
+      // between (e.g. a duplicate manual voucher code) left a withdrawal
+      // REJECTED with no refund, or APPROVED with no code.
+      const clientIp = requestIp.getClientIp(req) || 'unknown';
+      try {
+        await prisma.$transaction(async (tx) => {
+          const claim = await tx.withdrawal.updateMany({
+            where: { id, status: 'PENDING' },
+            data: { status, processedAt: new Date(), trackingId, trackingStatus },
+          });
+          if (claim.count !== 1) {
+            throw Object.assign(new Error('Withdrawal has already been processed'), { statusCode: 409 });
           }
+
+          if (status === 'REJECTED') {
+            await addLedgerEntry(withdrawal.userId, withdrawal.amountCoins, 'WITHDRAWAL_REFUND', clientIp, `withdrawal:${id}`, undefined, tx);
+            return;
+          }
+
+          if (voucherCode && withdrawal.catalogItemId) {
+            await tx.catalogCode.create({
+              data: {
+                catalogItemId: withdrawal.catalogItemId,
+                code: String(voucherCode).trim().slice(0, 200),
+                status: 'ISSUED',
+                withdrawalId: id,
+                issuedAt: new Date(),
+                note: 'Manually issued by admin',
+              },
+            });
+          }
+          await payReferralCommission(tx, id, withdrawal.userId, withdrawal.amountCoins);
+        });
+      } catch (error: any) {
+        if (error?.statusCode === 409) {
+          res.status(409).json({ error: error.message });
+          return;
         }
+        if (error?.code === 'P2002') {
+          res.status(409).json({ error: 'That voucher code already exists for this item.' });
+          return;
+        }
+        throw error;
       }
     } else {
-      // Just update status and tracking for already approved items (e.g. APPROVED -> SHIPPED)
+      // Fulfilment updates only. Rejected stays final, and SHIPPED/DELIVERED
+      // require an approval first — PENDING could previously jump straight to
+      // SHIPPED, skipping approval and its referral commission.
       if (status === 'REJECTED' || withdrawal.status === 'REJECTED') {
-         res.status(400).json({ error: 'Cannot change status of rejected withdrawals or reject already processed withdrawals' }); return;
+        res.status(400).json({ error: 'Cannot change status of rejected withdrawals or reject already processed withdrawals' }); return;
+      }
+      if (withdrawal.status === 'PENDING') {
+        res.status(400).json({ error: 'Approve this withdrawal before marking it shipped or delivered' }); return;
       }
       await prisma.withdrawal.update({
         where: { id },
@@ -317,10 +393,34 @@ export const resolveFraud = async (req: Request, res: Response) => {
   } catch (error: any) { sendServerError(res, error); }
 };
 
+/**
+ * Picks the log file to tail.
+ *
+ * Logs rotate daily (`combined-YYYY-MM-DD.log`, see utils/logger.ts), so a
+ * hardcoded `combined.log` is wrong in two ways: on a fresh deploy it's a
+ * symlink that may not exist yet, and on a deployment that predates rotation
+ * it's a stale regular file that nothing writes to any more — which would
+ * show admins yesterday's logs forever with no indication anything was off.
+ * Prefer the newest dated file, and only fall back to the legacy name.
+ */
+const resolveLatestLogFile = (logsDir: string, prefix: string): string | null => {
+  if (!fs.existsSync(logsDir)) return null;
+
+  const dated = fs.readdirSync(logsDir)
+    .filter((name) => name.startsWith(`${prefix}-`) && name.endsWith('.log'))
+    .sort()
+    .reverse();
+
+  if (dated.length > 0) return path.join(logsDir, dated[0]!);
+
+  const legacy = path.join(logsDir, `${prefix}.log`);
+  return fs.existsSync(legacy) ? legacy : null;
+};
+
 export const getSystemLogs = async (req: Request, res: Response): Promise<void> => {
   try {
-    const logPath = path.join(__dirname, '../../logs/combined.log');
-    if (!fs.existsSync(logPath)) { res.json({ data: [] }); return; }
+    const logPath = resolveLatestLogFile(path.join(__dirname, '../../logs'), 'combined');
+    if (!logPath) { res.json({ data: [] }); return; }
     const { stdout } = await execFileAsync('tail', ['-n', '100', logPath], { maxBuffer: 1024 * 1024 });
     const logs = stdout.split('\n').filter(line => line.trim()).map(line => {
       try { return JSON.parse(line); } catch { return { message: line }; }
@@ -361,6 +461,37 @@ export const getEnvConfig = async (req: Request, res: Response): Promise<void> =
     if (!fs.existsSync(envPath)) { res.json({ data: '' }); return; }
     const content = fs.readFileSync(envPath, 'utf8');
     res.json({ data: redactEnvContent(content) });
+  } catch (error: any) { sendServerError(res, error); }
+};
+
+/**
+ * POST /api/admin/users/:userId/revoke-sessions — immediately invalidates
+ * every live admin session for a user.
+ *
+ * Before admin tokens had an audience and a revocation list, the only way to
+ * cut off a compromised admin credential was to rotate JWT_SECRET, which
+ * signs out every user of the mobile app at the same time. Demoting or
+ * banning the account also works (roles are re-read from the DB per request),
+ * but this handles the case where the account itself is legitimate and only
+ * its active sessions need killing.
+ */
+export const revokeUserAdminSessions = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const userId = parseInt(String(req.params.userId ?? ''), 10);
+    if (!Number.isInteger(userId)) {
+      res.status(400).json({ error: 'Invalid user id' });
+      return;
+    }
+
+    const target = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true } });
+    if (!target) {
+      res.status(404).json({ error: 'User not found' });
+      return;
+    }
+
+    await revokeAllAdminSessions(userId);
+    await logAdminAction(req, 'REVOKE_ADMIN_SESSIONS', `Revoked all admin sessions for user ${userId}`);
+    res.json({ message: `All admin sessions revoked for ${target.email}` });
   } catch (error: any) { sendServerError(res, error); }
 };
 
@@ -545,12 +676,43 @@ export const getMissions = async (req: Request, res: Response) => {
   } catch (error: any) { sendServerError(res, error); }
 };
 
+const MISSION_TYPES = ['DAILY', 'ONETIME'];
+// Must match what the backend can actually measure (routes/telemetry.ts
+// EVENT_LIMITS + server-tracked metrics). Anything else never progresses.
+const MISSION_METRICS = [
+  'CUSTOM', 'SCREENTIME_MIN', 'NEWS_READ', 'SHORTS_WATCHED', 'GAMES_PLAYED',
+  'AD_WATCHED', 'ADS_WATCHED_DISCOVER', 'ADS_WATCHED_SHORTS', 'OFFERWALL', 'REFERRALS',
+];
+
+/**
+ * Mission rewards are paid through addLedgerEntry, so a negative rewardCoins
+ * would *debit* users on completion, and targetCount 0 completes instantly.
+ * `partial` skips required-field checks for updates.
+ */
+const validateMission = (body: any, partial: boolean): string | null => {
+  const intField = (v: unknown, min: number) => Number.isInteger(Number(v)) && Number(v) >= min;
+  if (!partial || body.title !== undefined) {
+    if (typeof body.title !== 'string' || !body.title.trim() || body.title.length > 120) return 'title is required (max 120 chars)';
+  }
+  if (!partial || body.description !== undefined) {
+    if (typeof body.description !== 'string' || body.description.length > 500) return 'description is required (max 500 chars)';
+  }
+  if ((!partial || body.targetCount !== undefined) && !intField(body.targetCount, 1)) return 'targetCount must be an integer >= 1';
+  if ((!partial || body.rewardXp !== undefined) && !intField(body.rewardXp, 0)) return 'rewardXp must be an integer >= 0';
+  if ((!partial || body.rewardCoins !== undefined) && !intField(body.rewardCoins, 0)) return 'rewardCoins must be an integer >= 0';
+  if ((!partial || body.type !== undefined) && !MISSION_TYPES.includes(body.type)) return `type must be one of ${MISSION_TYPES.join(', ')}`;
+  if (body.metricType !== undefined && !MISSION_METRICS.includes(body.metricType)) return `metricType must be one of ${MISSION_METRICS.join(', ')}`;
+  return null;
+};
+
 export const createMission = async (req: Request, res: Response): Promise<void> => {
   try {
+    const validationError = validateMission(req.body, false);
+    if (validationError) { res.status(400).json({ error: validationError }); return; }
     const { title, description, targetCount, rewardXp, rewardCoins, type, tags, metricType, isActive, activeFrom, activeTo, iconEmoji, difficulty } = req.body;
     const mission = await prisma.missions.create({
       data: { 
-        title, description, targetCount, rewardXp, rewardCoins, type, 
+        title: title.trim(), description, targetCount: Number(targetCount), rewardXp: Number(rewardXp), rewardCoins: Number(rewardCoins), type, 
         tags: tags || [], metricType: metricType || 'CUSTOM', isActive, 
         activeFrom: activeFrom ? new Date(activeFrom) : null, 
         activeTo: activeTo ? new Date(activeTo) : null, 
@@ -565,8 +727,17 @@ export const createMission = async (req: Request, res: Response): Promise<void> 
 export const updateMission = async (req: Request, res: Response): Promise<void> => {
   try {
     const { missionId } = req.params;
+    const validationError = validateMission(req.body, true);
+    if (validationError) { res.status(400).json({ error: validationError }); return; }
     const { title, description, targetCount, rewardXp, rewardCoins, type, tags, metricType, isActive, activeFrom, activeTo, iconEmoji, difficulty } = req.body;
-    const dataToUpdate: any = { title, description, targetCount, rewardXp, rewardCoins, type };
+    const dataToUpdate: any = {
+      title: typeof title === 'string' ? title.trim() : undefined,
+      description,
+      targetCount: targetCount !== undefined ? Number(targetCount) : undefined,
+      rewardXp: rewardXp !== undefined ? Number(rewardXp) : undefined,
+      rewardCoins: rewardCoins !== undefined ? Number(rewardCoins) : undefined,
+      type,
+    };
     if (tags !== undefined) dataToUpdate.tags = tags;
     if (metricType !== undefined) dataToUpdate.metricType = metricType;
     if (isActive !== undefined) dataToUpdate.isActive = isActive;
@@ -690,7 +861,13 @@ export const sendNotification = async (req: Request, res: Response): Promise<voi
       return;
     }
 
-    await Promise.allSettled(userIds.map(userId => sendToUser(userId, title.trim(), body.trim(), 'SYSTEM')));
+    // Chunked: one unbounded Promise.allSettled over every user opened a DB
+    // write + push send per user simultaneously, exhausting the Prisma pool
+    // (and starving app traffic) on an ALL broadcast at any real scale.
+    const CHUNK = 200;
+    for (let i = 0; i < userIds.length; i += CHUNK) {
+      await Promise.allSettled(userIds.slice(i, i + CHUNK).map(userId => sendToUser(userId, title.trim().slice(0, 120), body.trim().slice(0, 1000), 'SYSTEM')));
+    }
     
     await logAdminAction(req, 'SEND_NOTIFICATION', `Sent push to ${target}: ${title}`);
     res.json({ message: `Notification processed for ${userIds.length} users.`, recipients: userIds.length });

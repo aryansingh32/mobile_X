@@ -1,15 +1,18 @@
 import { useShallow } from 'zustand/react/shallow';
 import React, { useEffect, useState, useMemo, useRef, useImperativeHandle } from 'react';
 import { Animated, Easing, View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Alert, Image, Linking } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useReducedMotion } from '../hooks/useReducedMotion';
+import { getTabBarClearance } from '../components/BottomNavBar';
 import { useAppStore } from '../store/useAppStore';
 import { useConfigStore } from '../store/useConfigStore';
 import { Shimmer } from '../components/ui/Shimmer';
-import { getDailyMissions, getProfile, syncStreak } from '../api/user';
+import { claimDailyBonus, getDailyMissions, getProfile, syncStreak } from '../api/user';
 import { Flame, Coins, PlaySquare, Newspaper, CheckSquare, Bell, Gamepad2 } from 'lucide-react-native';
 import { COLORS, RADIUS, SPACING, TYPOGRAPHY, MOTION } from '../constants/theme';
 import { LinearGradient } from 'expo-linear-gradient';
 import { FallingEmbers } from '../components/ui/FallingEmbers';
+import { DepthLayer } from '../components/ui/depth';
 import RewardCard from '../components/ui/RewardCard';
 import { ShatterWrapper } from '../components/ui/ShatterWrapper';
 import { Dimensions } from 'react-native';
@@ -24,7 +27,10 @@ import { DailyMissionsCard } from '../components/ui/DailyMissionsCard';
 import { fetchGamesFromOrigin, Game } from '../api/games';
 import { GamePlayerOverlay, GamePlayerOverlayHandle } from '../components/ui/GamePlayerOverlay';
 import { GameGridCard } from '../components/ui/GameGridCard';
-import { RewardedAd, RewardedAdEventType, AdEventType, TestIds } from 'react-native-google-mobile-ads';
+import { RewardedAdEventType, AdEventType, TestIds } from 'react-native-google-mobile-ads';
+import { buildRewardedAd, preloadRewardedAd as preloadRewarded, AD_LOAD_TIMEOUT_MS } from '../utils/rewardedAd';
+import { loadAdWhenReady } from '../utils/adSdk';
+import { scheduleBalanceResync } from '../utils/rewardSync';
 import { useAdPlacement, isAdPenalized, getAdPenaltyRemainingSeconds } from '../hooks/useAdPlacement';
 import { useAdUnitId } from '../hooks/useAdUnitId';
 import { reportAdEvent } from '../api/config';
@@ -103,6 +109,7 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
   const gamePlayerRef = useRef<GamePlayerOverlayHandle>(null);
   const reducedMotion = useReducedMotion();
+  const insets = useSafeAreaInsets();
 
   // Header (avatar/name/level/balance/streak) is the one "hero" moment on
   // this screen — a single one-shot entrance, not applied to the dense
@@ -125,9 +132,40 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
     return () => loop.stop();
   }, [headerGlowAnim, reducedMotion]);
   const headerOpacity = headerAnim;
-  const headerTranslateY = headerAnim.interpolate({ inputRange: [0, 1], outputRange: [-12, 0] });
-  const headerGlowOpacity = headerGlowAnim.interpolate({ inputRange: [0, 1], outputRange: [0.12, 0.22] });
-  const headerGlowScale = headerGlowAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] });
+  const headerTranslateY = useMemo(
+    () => headerAnim.interpolate({ inputRange: [0, 1], outputRange: [-12, 0] }),
+    [headerAnim],
+  );
+
+  // Scroll-linked depth. The screen already had three visual planes — the
+  // gradient plate, the breathing glow, and the header — but they were all
+  // pinned, so scrolling slid content across a completely static backdrop
+  // and the layering read as decoration rather than depth. Driving them off
+  // a shared native scroll value at different rates is what makes the planes
+  // feel like they're at different distances.
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const onContentScroll = useMemo(
+    () => Animated.event([{ nativeEvent: { contentOffset: { y: scrollY } } }], { useNativeDriver: true }),
+    [scrollY],
+  );
+
+  // The identity header recedes slightly as the user commits to scrolling,
+  // handing the screen over to the content without actually collapsing
+  // (nothing here is worth the layout cost of a real collapsing header).
+  // Whole animated style memoized together. HomeScreen re-renders on balance,
+  // XP, streak, mission and game-list updates; rebuilding these interpolation
+  // nodes each time re-attaches them on the native side for no benefit.
+  const headerAnimatedStyle = useMemo(() => ({
+    opacity: Animated.multiply(
+      headerOpacity,
+      scrollY.interpolate({ inputRange: [0, 90], outputRange: [1, 0.72], extrapolate: 'clamp' }),
+    ),
+    transform: [{ translateY: headerTranslateY }],
+  }), [headerOpacity, scrollY, headerTranslateY]);
+  const headerGlowStyle = useMemo(() => ({
+    opacity: headerGlowAnim.interpolate({ inputRange: [0, 1], outputRange: [0.12, 0.22] }),
+    transform: [{ scale: headerGlowAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] }) }],
+  }), [headerGlowAnim]);
 
   useImperativeHandle(ref, () => ({
     handleBack: () => gamePlayerRef.current?.handleBack() ?? false,
@@ -137,6 +175,7 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
   const [coinRain, setCoinRain] = useState({ visible: false, amount: 0 });
   const [isSponsoredCardShattered, setIsSponsoredCardShattered] = useState(false);
   const [deviceId, setDeviceId] = useState<string | null>(null);
+  const [rewardsBlocked, setRewardsBlocked] = useState(false);
 
   // Sponsored card is claimed today if date matches
   const todayStr = new Date().toISOString().split('T')[0];
@@ -182,18 +221,22 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
   const preloadHomeRewardedAd = () => {
     if (!homeRewardAdUnitId || !deviceId) return;
     preloadedHomeAdReadyRef.current = false;
-    const ad = RewardedAd.createForAdRequest(homeRewardAdUnitId, {
-      requestNonPersonalizedAdsOnly: true,
-      serverSideVerificationOptions: {
-        customData: `${useAppStore.getState().user?.id || 0}:${deviceId || 'null'}:REWARDED`
-      }
+    preloadRewarded({
+      kind: 'rewarded',
+      unitId: homeRewardAdUnitId,
+      adType: 'REWARDED',
+      deviceId,
+      onReady: (ad) => {
+        preloadedHomeAdRef.current = ad;
+        preloadedHomeAdReadyRef.current = true;
+      },
+      onExpire: (ad) => {
+        if (preloadedHomeAdRef.current === ad) {
+          preloadedHomeAdRef.current = null;
+          preloadedHomeAdReadyRef.current = false;
+        }
+      },
     });
-    const unsub = ad.addAdEventListener(RewardedAdEventType.LOADED, () => {
-      preloadedHomeAdRef.current = ad;
-      preloadedHomeAdReadyRef.current = true;
-      unsub();
-    });
-    ad.load();
   };
 
   const triggerHomeRewardedAd = () => {
@@ -221,37 +264,53 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
       sessionId,
     });
 
-    const ad =
-      preloadedHomeAdReadyRef.current && preloadedHomeAdRef.current
-        ? preloadedHomeAdRef.current
-        : RewardedAd.createForAdRequest(homeRewardAdUnitId, {
-            requestNonPersonalizedAdsOnly: true,
-            serverSideVerificationOptions: {
-              customData: `${useAppStore.getState().user?.id || 0}:${deviceId || 'null'}:REWARDED`
-            }
-          });
-    const wasPreloaded = preloadedHomeAdReadyRef.current;
+    const preloadedAd = preloadedHomeAdReadyRef.current ? preloadedHomeAdRef.current : null;
     preloadedHomeAdRef.current = null;
     preloadedHomeAdReadyRef.current = false;
 
-    const showAd = () => {
-      reportAdEvent({
-        placementKey: 'home_sponsored_card',
-        adType: 'REWARDED',
-        eventType: 'LOADED',
-        screen: 'HOME',
-        sessionId,
-      });
-      ad.show();
-    };
+    const run = (ad: any, wasPreloaded: boolean) => {
+      let settled = false;
+      let earned = false;
+      let loadTimer: ReturnType<typeof setTimeout> | null = null;
+      const clearLoadTimer = () => { if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; } };
 
-    const u1 = ad.addAdEventListener(RewardedAdEventType.LOADED, showAd);
-    const u2 = ad.addAdEventListener(RewardedAdEventType.EARNED_REWARD, async () => {
-      try {
-        // SSV handles the actual DB update. Optimistic UI update here.
+      const showAd = () => {
+        clearLoadTimer();
+        reportAdEvent({
+          placementKey: 'home_sponsored_card',
+          adType: 'REWARDED',
+          eventType: 'LOADED',
+          screen: 'HOME',
+          sessionId,
+        });
+        ad.show();
+      };
+
+      const fail = (error?: any) => {
+        if (settled) return;
+        settled = true;
+        clearLoadTimer();
+        reportAdEvent({
+          placementKey: 'home_sponsored_card',
+          adType: 'REWARDED',
+          eventType: 'FAILED_TO_LOAD',
+          screen: 'HOME',
+          sessionId,
+          errorCode: error?.message,
+        });
+        setAdPlaying(false);
+        showToast('Ad not available right now. Try again later.', 'info');
+        u1(); u2(); u3(); u4();
+        preloadHomeRewardedAd();
+      };
+
+      const u1 = ad.addAdEventListener(RewardedAdEventType.LOADED, showAd);
+      const u2 = ad.addAdEventListener(RewardedAdEventType.EARNED_REWARD, () => {
+        earned = true;
+        // SSV credits the coins server-side. Optimistic UI update here,
+        // reconciled by scheduleBalanceResync().
         updateBalance(rewardedCoinAmount);
         incrementAdCount();
-        trackEvent('AD_WATCHED', 1);
         setCoinRain({ visible: true, amount: rewardedCoinAmount });
         setIsSponsoredCardShattered(true);
         reportAdEvent({
@@ -261,40 +320,53 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
           screen: 'HOME',
           sessionId,
         });
-      } catch {
-        showToast('Network issue. Please try again later.', 'info');
-      }
-    });
-    const u3 = ad.addAdEventListener(AdEventType.CLOSED, () => {
-      reportAdEventWithPenaltyCheck({
-        placementKey: 'home_sponsored_card',
-        adType: 'REWARDED',
-        eventType: 'DISMISSED',
-        screen: 'HOME',
-        sessionId,
+        scheduleBalanceResync();
       });
-      setAdPlaying(false);
-      u1(); u2(); u3();
-      // Mark as claimed for today — persisted across app restarts
-      setSponsoredCardClaimedDate(new Date().toISOString().split('T')[0]);
-      preloadHomeRewardedAd();
-    });
-    const u4 = ad.addAdEventListener(AdEventType.ERROR, (error: any) => {
+      const u3 = ad.addAdEventListener(AdEventType.CLOSED, () => {
+        settled = true;
+        clearLoadTimer();
+        reportAdEventWithPenaltyCheck({
+          placementKey: 'home_sponsored_card',
+          adType: 'REWARDED',
+          eventType: 'DISMISSED',
+          screen: 'HOME',
+          sessionId,
+        });
+        setAdPlaying(false);
+        u1(); u2(); u3(); u4();
+        // Only a watched ad uses up today's sponsored card; closing early
+        // used to mark it claimed anyway.
+        if (earned) setSponsoredCardClaimedDate(new Date().toISOString().split('T')[0]);
+        preloadHomeRewardedAd();
+      });
+      const u4 = ad.addAdEventListener(AdEventType.ERROR, fail);
+
+      if (wasPreloaded) {
+        showAd();
+      } else {
+        loadTimer = setTimeout(() => fail(new Error('ad load timed out')), AD_LOAD_TIMEOUT_MS);
+        loadAdWhenReady(ad, () => fail(new Error('ads unavailable')));
+      }
+    };
+
+    const failNoAd = () => {
       reportAdEvent({
         placementKey: 'home_sponsored_card',
         adType: 'REWARDED',
         eventType: 'FAILED_TO_LOAD',
         screen: 'HOME',
         sessionId,
-        errorCode: error?.message,
+        errorCode: 'ssv_token_unavailable',
       });
       setAdPlaying(false);
-      showToast('Ad not available right now. Try again later.', 'info');
-      u1(); u2(); u3(); u4();
-      preloadHomeRewardedAd();
-    });
+      showToast("Couldn't start the ad. Check your connection and try again.", 'info');
+    };
 
-    if (wasPreloaded) { showAd(); } else { ad.load(); }
+    if (preloadedAd) {
+      run(preloadedAd, true);
+    } else {
+      buildRewardedAd('rewarded', homeRewardAdUnitId, 'REWARDED', deviceId).then((ad) => (ad ? run(ad, false) : failNoAd()));
+    }
   };
 
   const walletBalanceLabel = useContent('wallet.balance_label', 'Current Balance');
@@ -330,6 +402,7 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
     });
     setMissions(dailyMissions);
     setGames(fetchedGames);
+    setRewardsBlocked(!!profile?.rewardsBlocked);
   };
 
   const loadData = async (mounted = true) => {
@@ -428,7 +501,7 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
   if (loading) {
     return (
       <View style={styles.container}>
-        <View style={styles.header}>
+        <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Shimmer width={40} height={40} borderRadius={20} />
             <View style={{ marginLeft: 12 }}>
@@ -466,24 +539,31 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
 
   return (
     <View style={styles.container}>
-      <LinearGradient 
-        colors={['#e75d0b', '#0d0002', '#000000', '#000000']} 
-        locations={[0, 0.4, 0.65, 1]}
-        style={StyleSheet.absoluteFill} 
-      />
+      {/* depth-0 — the furthest plane, drifting least. */}
+      <DepthLayer depth={0} scrollY={scrollY} drift={30} style={StyleSheet.absoluteFill}>
+        <LinearGradient
+          colors={['#e75d0b', '#0d0002', '#000000', '#000000']}
+          locations={[0, 0.4, 0.65, 1]}
+          style={StyleSheet.absoluteFill}
+        />
+      </DepthLayer>
+
       {!reducedMotion && <FallingEmbers />}
 
-      {/* Atmosphere behind the header — breathing glow, faked with
-          concentric falloff rings (no native blur available in RN) */}
-      <Animated.View pointerEvents="none" style={[styles.headerGlowWrap, { opacity: headerGlowOpacity, transform: [{ scale: headerGlowScale }] }]}>
-        <View style={[styles.headerGlowRing, { width: 340, height: 340, borderRadius: 170, opacity: 0.12 }]} />
-        <View style={[styles.headerGlowRing, { width: 200, height: 200, borderRadius: 100, opacity: 0.18 }]} />
-      </Animated.View>
+      {/* depth-1 — atmosphere behind the header. Breathing glow, faked with
+          concentric falloff rings (no native blur available in RN), now also
+          drifting against the content as it scrolls. */}
+      <DepthLayer depth={1} scrollY={scrollY} drift={70}>
+        <Animated.View pointerEvents="none" style={[styles.headerGlowWrap, headerGlowStyle]}>
+          <View style={[styles.headerGlowRing, { width: 340, height: 340, borderRadius: 170, opacity: 0.12 }]} />
+          <View style={[styles.headerGlowRing, { width: 200, height: 200, borderRadius: 100, opacity: 0.18 }]} />
+        </Animated.View>
+      </DepthLayer>
 
       <GamePlayerOverlay ref={gamePlayerRef} selectedGame={selectedGame} onExit={() => setSelectedGame(null)} />
 
       {/* Header — one-shot entrance, the screen's single "hero" moment */}
-      <Animated.View style={[styles.header, { opacity: headerOpacity, transform: [{ translateY: headerTranslateY }] }]}>
+      <Animated.View style={[styles.header, { paddingTop: insets.top + 12 }, headerAnimatedStyle]}>
         <View style={styles.userInfo}>
           <TouchableOpacity
             style={styles.avatarPlaceholder}
@@ -523,17 +603,28 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
         </View>
       </Animated.View>
 
-      <ScrollView
+      <Animated.ScrollView
         style={styles.content}
+        contentContainerStyle={{ paddingBottom: getTabBarClearance(insets.bottom) }}
         showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#FFD700" />
         }
+        onScroll={onContentScroll}
+        scrollEventThrottle={16}
       >
         {error ? (
           <TouchableOpacity style={styles.errorCard} onPress={() => loadData()}>
             <Text style={styles.errorText}>{error} Tap to retry.</Text>
           </TouchableOpacity>
+        ) : null}
+
+        {rewardsBlocked ? (
+          <View style={styles.errorCard}>
+            <Text style={styles.errorText}>
+              Rewards are paused on this device because it failed our security checks (for example a rooted or modified device). Contact Help & Support if you think this is a mistake.
+            </Text>
+          </View>
         ) : null}
 
         {/* Daily Missions Card */}
@@ -562,16 +653,23 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
                 if (streakClaimedToday || streakClaimInFlightRef.current) return;
                 streakClaimInFlightRef.current = true;
                 try {
-                  const result = await syncStreak();
-                  if (result?.coinsEarned) updateBalance(result.coinsEarned);
-                  if (result?.streak !== undefined) setStreak(result.streak);
+                  // The streak check-in is the daily bonus: advance the streak,
+                  // then claim today's bonus (server-idempotent per UTC day).
+                  // syncStreak alone paid nothing except on 7/30-day milestones.
+                  const streakResult = await syncStreak().catch(() => null);
+                  if (typeof streakResult?.newStreak === 'number') setStreak(streakResult.newStreak);
+                  const bonus = await claimDailyBonus();
+                  if (bonus?.claimed && bonus.coinsEarned) updateBalance(bonus.coinsEarned);
+                  setStreakClaimedToday(true);
+                  setDailyBonusAvailable(false);
+                  showToast(bonus?.claimed ? 'Daily bonus claimed!' : 'Already claimed today', bonus?.claimed ? 'success' : 'info');
                 } catch {
-                  // Silently continue — streak claimed UI state is enough
+                  // Previously this still marked the streak claimed and showed
+                  // a success toast, so a network failure looked like a claim.
+                  showToast("Couldn't claim your streak. Please try again.", 'error');
                 } finally {
                   streakClaimInFlightRef.current = false;
                 }
-                setStreakClaimedToday(true);
-                showToast('Streak bonus claimed!', 'success');
               }}
               accessibilityRole="button"
               accessibilityLabel="Claim streak bonus"
@@ -641,7 +739,10 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
         )}
 
         {/* Sponsored Reward Card — shown once per day */}
-        {!sponsoredCardClaimed && !isSponsoredCardShattered ? (
+        {/* Kept mounted while shattering so the animation can actually play;
+            gating on !isSponsoredCardShattered unmounted it the instant the
+            shatter started. */}
+        {homeRewardPlacement?.enabled === false ? null : !sponsoredCardClaimed ? (
           <View style={{ marginBottom: 16 }}>
             <ShatterWrapper
               isShattered={isSponsoredCardShattered}
@@ -655,11 +756,11 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
               <RewardCard coins={rewardedCoinAmount} onWatch={triggerHomeRewardedAd} />
             </ShatterWrapper>
           </View>
-        ) : sponsoredCardClaimed ? (
+        ) : (
           <View style={{ marginBottom: 16 }}>
             <RewardCard coins={rewardedCoinAmount} onWatch={() => {}} claimed />
           </View>
-        ) : null}
+        )}
 
         <CoinRain
           visible={coinRain.visible}
@@ -705,7 +806,7 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
         </View>
 
         <View style={{ height: 120 }} />
-      </ScrollView>
+      </Animated.ScrollView>
     </View>
   );
 }));

@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "reel-flow-native",
+    "name": "ReelFlow",
     "slug": "reel-flow-native",
     "version": "1.1",
     "orientation": "portrait",
@@ -71,7 +71,18 @@
           "iosUrlScheme": "com.googleusercontent.apps.270018474838-placeholder"
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      "@sentry/react-native",
+      [
+        "./plugins/withCertificatePinning",
+        {
+          "_comment": "Certificate pinning is INACTIVE until `pins` is non-empty. See plugins/withCertificatePinning.js for how to compute SPKI pins, why two are required, and why `expiration` matters.",
+          "domain": "",
+          "includeSubdomains": true,
+          "expiration": "",
+          "pins": []
+        }
+      ]
     ]
   }
 }

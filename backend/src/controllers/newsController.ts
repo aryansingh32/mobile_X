@@ -6,7 +6,7 @@ import { sendServerError } from '../utils/errorResponse';
 export const getNews = async (req: Request, res: Response) => {
   try {
     const cursor = req.query.cursor ? parseInt(req.query.cursor as string) : undefined;
-    const limit = parseInt(req.query.limit as string) || 20;
+    const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 20, 1), 50);
     const category = req.query.category as string | undefined;
     const source = req.query.source as string | undefined;
     const result = await fetchNewsFromDb(cursor, limit, category, source);

@@ -38,7 +38,8 @@ export const sendServerError = (
  * full server-side, genericized to the client.
  */
 export const sendControllerError = (res: Response, error: any, fallbackMessage = 'Something went wrong. Please try again.'): void => {
-  if (error?.statusCode && error.statusCode >= 400 && error.statusCode < 500) {
+  // 4xx and a deliberate 503 (e.g. a kill switch) carry user-facing messages.
+  if (error?.statusCode && ((error.statusCode >= 400 && error.statusCode < 500) || error.statusCode === 503)) {
     res.status(error.statusCode).json({ error: error.message });
     return;
   }

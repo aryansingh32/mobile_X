@@ -7,6 +7,7 @@ import {
   NativeAssetType,
   NativeMediaView,
 } from 'react-native-google-mobile-ads';
+import { useAdsAvailable } from '../../utils/adSdk';
 
 type Props = {
   unitId: string | null;
@@ -14,32 +15,38 @@ type Props = {
 
 export const NativeAdCard: React.FC<Props> = ({ unitId }) => {
   const [nativeAd, setNativeAd] = useState<NativeAd | null>(null);
+  const adsAvailable = useAdsAvailable();
 
   useEffect(() => {
-    let mounted = true;
-
-    if (!unitId) {
+    if (!unitId || !adsAvailable) {
       setNativeAd(null);
-      return () => {
-        mounted = false;
-      };
+      return undefined;
     }
 
-    NativeAd.createForAdRequest(unitId, {
-      requestNonPersonalizedAdsOnly: true,
-    })
+    let cancelled = false;
+    // Tracked in the effect (not read from state in the cleanup, which closed
+    // over the initial null and so never destroyed the loaded ad — a native
+    // memory leak every time the unit changed or the card unmounted).
+    let loaded: NativeAd | null = null;
+
+    NativeAd.createForAdRequest(unitId)
       .then((ad) => {
-        if (mounted) setNativeAd(ad);
+        if (cancelled) {
+          ad.destroy();
+          return;
+        }
+        loaded = ad;
+        setNativeAd(ad);
       })
       .catch(() => {
-        if (mounted) setNativeAd(null);
+        if (!cancelled) setNativeAd(null);
       });
 
     return () => {
-      mounted = false;
-      nativeAd?.destroy();
+      cancelled = true;
+      loaded?.destroy();
     };
-  }, [unitId]);
+  }, [unitId, adsAvailable]);
 
   if (!nativeAd) return null;
 

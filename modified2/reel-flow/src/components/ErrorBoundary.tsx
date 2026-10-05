@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View, Pressable } from 'react-native';
 import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from '../constants/theme';
+import { reportError } from '../utils/errorReporting';
 
 interface Props {
   children: React.ReactNode;
@@ -25,7 +26,10 @@ export class ErrorBoundary extends React.Component<Props, State> {
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
+    // console.error alone goes nowhere in a release build — this was the app
+    // whiting out in production with no signal reaching anyone.
     console.error('ErrorBoundary caught a render error:', error, info.componentStack);
+    reportError(error, { componentStack: info.componentStack });
   }
 
   handleRetry = () => {

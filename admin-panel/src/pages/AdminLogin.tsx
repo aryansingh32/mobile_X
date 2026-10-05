@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { GoogleLogin, CredentialResponse } from '@react-oauth/google';
 import { ShieldCheck, AlertCircle } from 'lucide-react';
-import { api } from '../services/api';
+import { adminLogin, storeSession } from '../services/api';
 
 interface AdminLoginProps {
   onLogin: () => void;
@@ -19,20 +19,15 @@ const AdminLogin: React.FC<AdminLoginProps> = ({ onLogin }) => {
         return;
       }
 
-      // Send token to backend for verification and get admin JWT
-      const response = await api.post('/auth/google', { idToken });
+      // Dedicated admin endpoint: it enforces the admin-role check
+      // server-side and returns a short-lived, revocable admin-audience
+      // token. The old flow called the mobile /auth/google endpoint and then
+      // checked `user.role` here in the browser — a client-side check on a
+      // token that was already fully privileged by the time it was issued.
+      const response = await adminLogin(idToken);
       const { token, user } = response.data;
 
-      // Verify user is an admin
-      const adminRoles = ['SUPER_ADMIN', 'FINANCE_ADMIN', 'FRAUD_ANALYST'];
-      if (!adminRoles.includes(user.role)) {
-        setError('Access denied — this account does not have admin privileges.');
-        return;
-      }
-
-      // Store admin token
-      localStorage.setItem('adminToken', token);
-      localStorage.setItem('adminUser', JSON.stringify(user));
+      storeSession(token, user);
       onLogin();
     } catch (error: any) {
       console.error('Admin login error:', error);

@@ -8,6 +8,12 @@
  */
 import prisma from '../config/db';
 
+// Create-only by default. This script used to upsert with `update: <seed>`,
+// so re-running it (e.g. on deploy) silently reset every admin-edited reward
+// amount, cap, placement and ad unit ID back to these defaults. Pass --force
+// to deliberately overwrite existing rows.
+const FORCE = process.argv.includes('--force');
+
 const ADMOB_CONFIGS: Array<{ key: string; value: string }> = [
   { key: 'admob_android_app_id',                        value: 'ca-app-pub-9240675969662866~4205304049' },
   { key: 'admob_android_app_open_ad_unit_id',           value: 'ca-app-pub-9240675969662866/5553667433' },
@@ -156,14 +162,27 @@ const AD_PLACEMENTS = [
     adUnitKey: 'REWARDED',
   },
   {
-    key: 'wallet_interstitial',
+    key: 'wallet_rewarded_card',
     screen: 'WALLET',
-    adFormat: 'INTERSTITIAL',
+    adFormat: 'REWARDED',
     enabled: true,
     intervalMin: 1,
     intervalMax: 1,
-    cooldownSeconds: 30,
-    maxPerSession: 10,
+    cooldownSeconds: 0,
+    maxPerSession: 20,
+    skipFirstNActions: 0,
+    adUnitKey: 'REWARDED',
+  },
+  {
+    // Off by default — see the note in prisma/seed-config.ts.
+    key: 'wallet_interstitial',
+    screen: 'WALLET',
+    adFormat: 'INTERSTITIAL',
+    enabled: false,
+    intervalMin: 1,
+    intervalMax: 1,
+    cooldownSeconds: 600,
+    maxPerSession: 2,
     skipFirstNActions: 0,
     adUnitKey: 'WALLET_INTERSTITIAL',
   },
@@ -183,7 +202,7 @@ const FEATURE_FLAGS = [
   { key: 'coin_rain_animation', category: 'ANIMATION', enabled: true, rolloutPercent: 100, description: 'Coin rain celebration animation' },
   { key: 'show_news_source', category: 'EXPERIMENTAL', enabled: true, rolloutPercent: 100, description: 'Show news source name on cards' },
   { key: 'enable_crypto_withdrawals', category: 'EXPERIMENTAL', enabled: false, rolloutPercent: 0, description: 'Enable crypto withdrawal option' },
-  { key: 'nav_ads_enabled', category: 'EXPERIMENTAL', enabled: true, rolloutPercent: 100, description: 'Navigation transition interstitials' },
+  { key: 'nav_ads_enabled', category: 'EXPERIMENTAL', enabled: false, rolloutPercent: 100, description: 'Navigation transition interstitials (off by default: AdMob discourages interstitials on navigation)' },
   { key: 'maintenance_mode', category: 'KILL_SWITCH', enabled: false, rolloutPercent: 0, description: 'Emergency maintenance mode flag' },
 ];
 
@@ -195,7 +214,7 @@ async function main() {
   for (const config of ADMOB_CONFIGS) {
     await prisma.appConfig.upsert({
       where: { key: config.key },
-      update: { value: config.value },
+      update: FORCE ? { value: config.value } : {},
       create: { key: config.key, value: config.value },
     });
     console.log(`  ✓ ${config.key}`);
@@ -205,7 +224,7 @@ async function main() {
   for (const config of MONETIZATION_CONFIGS) {
     await prisma.appConfig.upsert({
       where: { key: config.key },
-      update: { value: config.value },
+      update: FORCE ? { value: config.value } : {},
       create: { key: config.key, value: config.value },
     });
     console.log(`  ✓ ${config.key}`);
@@ -216,7 +235,7 @@ async function main() {
   for (const rule of AD_REWARD_RULES) {
     await prisma.adRewardRule.upsert({
       where: { adType: rule.adType },
-      update: rule,
+      update: FORCE ? rule : {},
       create: rule,
     });
     console.log(`  ✓ ${rule.adType} → ${rule.coinsAwarded} coins`);
@@ -226,7 +245,7 @@ async function main() {
   console.log('\n🔒 Seeding daily cap policy...');
   await prisma.dailyCapPolicy.upsert({
     where: { tier: DAILY_CAP_POLICY.tier },
-    update: DAILY_CAP_POLICY,
+    update: FORCE ? DAILY_CAP_POLICY : {},
     create: DAILY_CAP_POLICY,
   });
   console.log(`  ✓ DEFAULT policy`);
@@ -236,7 +255,7 @@ async function main() {
   for (const placement of AD_PLACEMENTS) {
     await prisma.adPlacement.upsert({
       where: { key: placement.key },
-      update: placement,
+      update: FORCE ? placement : {},
       create: placement,
     });
     console.log(`  ✓ ${placement.key}`);
@@ -247,7 +266,7 @@ async function main() {
   for (const flag of FEATURE_FLAGS) {
     await prisma.featureFlag.upsert({
       where: { key: flag.key },
-      update: flag,
+      update: FORCE ? flag : {},
       create: flag,
     });
     console.log(`  ✓ ${flag.key} = ${flag.enabled}`);

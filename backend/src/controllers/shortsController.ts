@@ -9,11 +9,11 @@ import logger from '../utils/logger';
 
 export const getShorts = async (req: Request, res: Response) => {
   try {
-    const cursor = req.query.cursor ? parseInt(req.query.cursor as string) : 0;
-    const limit = parseInt(req.query.limit as string) || 10;
+    const cursor = Math.max(0, req.query.cursor ? parseInt(req.query.cursor as string) || 0 : 0);
+    const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 10, 1), 30);
     // Parse excluded video IDs sent from client (seen content this session)
     const excludeIds = req.query.excludeIds
-      ? (req.query.excludeIds as string).split(',').filter(Boolean)
+      ? (req.query.excludeIds as string).split(',').filter(Boolean).slice(0, 200)
       : [];
 
     // Priority: admin-uploaded pool first
@@ -135,9 +135,10 @@ export const reportWatchTime = async (req: any, res: Response): Promise<void> =>
         return;
       }
     } catch (error: any) {
-      // Redis unavailable — fail open on the cooldown (don't block a
-      // legitimate report), but this is exactly the kind of gap that
-      // matters, so log it clearly.
+      // Redis unavailable — fail CLOSED. Without the cooldown there is
+      // nothing stopping a client looping this endpoint to mint unlimited
+      // XP, so refusing the report is the correct trade here. (The comment
+      // that used to sit here claimed the opposite of what the code does.)
       logger.warn('reportWatchTime: cooldown check failed, failing closed', { error: error?.message });
       res.status(503).json({ error: 'Service Unavailable (Rate Limiter Down)' });
       return;

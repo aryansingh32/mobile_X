@@ -1,16 +1,19 @@
 import { useShallow } from 'zustand/react/shallow';
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Linking } from 'react-native';
 import { Image } from 'expo-image';
 import { WebView } from 'react-native-webview';
 import { ArrowLeft } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AdEventType, InterstitialAd, TestIds } from 'react-native-google-mobile-ads';
+import { loadAdWhenReady } from '../../utils/adSdk';
+
+const GAME_EXIT_AD_TIMEOUT_MS = 4000;
 import { isAdPenalized, useAdPlacement } from '../../hooks/useAdPlacement';
 import { useAdUnitId } from '../../hooks/useAdUnitId';
 import { useAppStore } from '../../store/useAppStore';
 import { reportAdEvent } from '../../api/config';
-import { Game, gameUrl, thumbnailUrl } from '../../api/games';
+import { Game, GAME_ORIGIN, gameUrl, thumbnailUrl } from '../../api/games';
 
 type Props = {
   selectedGame: Game | null;
@@ -82,11 +85,17 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
       sessionId,
     });
 
-    const ad = InterstitialAd.createForAdRequest(gameCompletionAdUnitId, {
-      requestNonPersonalizedAdsOnly: true,
-    });
+    const ad = InterstitialAd.createForAdRequest(gameCompletionAdUnitId);
 
+    // Leaving a game must never be held hostage by an ad: if it hasn't loaded
+    // within a few seconds, just exit.
+    const loadTimer = setTimeout(() => cleanup(), GAME_EXIT_AD_TIMEOUT_MS);
+
+    let cleaned = false;
     const cleanup = () => {
+      if (cleaned) return;
+      cleaned = true;
+      clearTimeout(loadTimer);
       exitInFlightRef.current = false;
       setAdPlaying(false);
       onExit();
@@ -97,6 +106,8 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
     };
 
     const unsubscribeLoaded = ad.addAdEventListener(AdEventType.LOADED, () => {
+      // Loaded in time — the ad itself now owns the exit (CLOSED/ERROR clean up).
+      clearTimeout(loadTimer);
       reportAdEvent({
         placementKey: 'game_completion_interstitial',
         adType: 'INTERSTITIAL',
@@ -136,11 +147,7 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
     // Guard against ad.load() itself throwing synchronously (unusual, but
     // seen with misconfigured ad units) — without this the exit flow would
     // hang with exitInFlightRef stuck true and the user unable to leave.
-    try {
-      ad.load();
-    } catch {
-      cleanup();
-    }
+    loadAdWhenReady(ad, cleanup);
   };
 
   useImperativeHandle(ref, () => ({
@@ -177,6 +184,19 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
             showsVerticalScrollIndicator={false}
             javaScriptEnabled
             domStorageEnabled
+            // These are third-party HTML5 games. Keep navigation on the games
+            // origin: a game (or an ad script inside one) could otherwise
+            // redirect this in-app WebView to any site. Other links open in
+            // the system browser instead.
+            originWhitelist={[GAME_ORIGIN]}
+            setSupportMultipleWindows={false}
+            onShouldStartLoadWithRequest={(request) => {
+              if (request.url.startsWith(GAME_ORIGIN) || request.url === 'about:blank') return true;
+              if (/^https?:\/\//.test(request.url) && request.isTopFrame !== false) {
+                Linking.openURL(request.url).catch(() => undefined);
+              }
+              return false;
+            }}
             onLoadStart={() => { setLoading(true); setLoadError(false); }}
             onLoadEnd={() => setLoading(false)}
             onError={() => { setLoading(false); setLoadError(true); }}

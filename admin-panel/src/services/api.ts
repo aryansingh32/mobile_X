@@ -6,8 +6,46 @@ export const api = axios.create({
   baseURL: API_URL,
 });
 
+/**
+ * Admin session storage.
+ *
+ * sessionStorage, not localStorage: an admin token used to persist
+ * indefinitely across browser restarts, and it was the *same* 30-day token
+ * the mobile app used. It is now a short-lived, admin-audience, revocable
+ * token that also dies when the tab closes.
+ *
+ * This is a mitigation, not a fix for XSS — script running on this origin can
+ * still read sessionStorage. The stronger option is an httpOnly cookie, which
+ * needs SameSite=None (the panel and API are different origins) plus CSRF
+ * tokens; worth doing, but it is a larger change than this one.
+ */
+const TOKEN_KEY = 'adminToken';
+const USER_KEY = 'adminUser';
+
+export const getStoredToken = () => sessionStorage.getItem(TOKEN_KEY);
+export const getStoredUser = () => {
+  const raw = sessionStorage.getItem(USER_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+};
+export const storeSession = (token: string, user: unknown) => {
+  sessionStorage.setItem(TOKEN_KEY, token);
+  sessionStorage.setItem(USER_KEY, JSON.stringify(user));
+};
+export const clearSession = () => {
+  sessionStorage.removeItem(TOKEN_KEY);
+  sessionStorage.removeItem(USER_KEY);
+  // Clear any token left behind by the previous localStorage-based build.
+  localStorage.removeItem(TOKEN_KEY);
+  localStorage.removeItem(USER_KEY);
+};
+
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem('adminToken');
+  const token = getStoredToken();
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -18,14 +56,20 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response && error.response.status === 401) {
-      localStorage.removeItem('adminToken');
-      localStorage.removeItem('adminUser');
-      // Redirect to login or reload to let App.tsx handle it
+      clearSession();
+      // Reload so App.tsx falls back to the login screen.
       window.location.reload();
     }
     return Promise.reject(error);
   }
 );
+
+// Admin sign-in — a dedicated endpoint issuing an admin-audience token, not
+// the mobile app's /auth/google token.
+export const adminLogin = (idToken: string) => api.post('/auth/admin/google', { idToken });
+export const adminLogout = () => api.post('/auth/admin/logout');
+export const revokeUserAdminSessions = (userId: number) =>
+  api.post(`/admin/users/${userId}/revoke-sessions`);
 
 // Identity
 export const getMe = () => api.get('/admin/me');
@@ -62,8 +106,8 @@ export const getAuditLogs = () => api.get('/admin/audit');
 // Config & Env
 export const getConfig = () => api.get('/admin/config');
 export const updateConfig = (key: string, value: string) => api.put(`/admin/config/${key}`, { value });
+// Read-only: there is deliberately no write endpoint. See EnvConfig.tsx.
 export const getEnvConfig = () => api.get('/admin/env');
-export const updateEnvConfig = (content: string) => api.post('/admin/env', { content });
 
 // Content & Suggestions
 export const getRssSources = () => api.get('/admin/rss-sources');
@@ -171,5 +215,9 @@ export const getOfferwallTasks = () => api.get('/admin/offerwall/tasks');
 export const createOfferwallTask = (data: any) => api.post('/admin/offerwall/tasks', data);
 export const updateOfferwallTask = (id: number, data: any) => api.put(`/admin/offerwall/tasks/${id}`, data);
 export const deleteOfferwallTask = (id: number) => api.delete(`/admin/offerwall/tasks/${id}`);
-export const getOfferwallCompletions = (params?: { taskId?: number }) =>
+export const getOfferwallCompletions = (params?: { taskId?: number; status?: string }) =>
   api.get('/admin/offerwall/completions', { params });
+// Offerwall completions are self-attested by the client, so they land PENDING
+// and pay nothing until approved here. See routes/offerwall.ts.
+export const reviewOfferwallCompletion = (id: number, action: 'APPROVE' | 'REJECT', adminNotes?: string) =>
+  api.post(`/admin/offerwall/completions/${id}/review`, { action, adminNotes });

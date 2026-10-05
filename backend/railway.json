@@ -5,7 +5,8 @@
   },
   "deploy": {
     "startCommand": "npm start",
-    "healthcheckPath": "/api/health",
+    "//healthcheckPath": "LIVENESS only — must not check Postgres/Redis. The platform's response to a failed healthcheck is to restart the container, which cannot fix a dependency outage and turns a degraded API into a crash loop. The dependency-aware check lives at /api/health (no query string) and is for monitoring and alerting, not for orchestration.",
+    "healthcheckPath": "/api/health?shallow=1",
     "healthcheckTimeout": 100,
     "restartPolicyType": "ON_FAILURE"
   }

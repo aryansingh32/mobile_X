@@ -74,6 +74,41 @@ export const getAffiliateBanners = async (_req: AuthRequest, res: Response): Pro
   }
 };
 
+/**
+ * GET /api/affiliate/purchases — the caller's own affiliate purchase records.
+ *
+ * The store tells users "VIB is credited after your purchase is verified",
+ * but there was no surface anywhere in the app showing whether that had
+ * happened — a user tapped Buy and then had no way to check. Verification is
+ * a manual admin step, so this can legitimately sit pending for a while,
+ * which makes visibility more important, not less.
+ */
+export const getMyAffiliatePurchases = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const purchases = await prisma.affiliatePurchase.findMany({
+      where: { userId: req.user.id },
+      orderBy: { clickedAt: 'desc' },
+      take: 50,
+      select: {
+        id: true,
+        productTitle: true,
+        vibReward: true,
+        status: true,
+        clickedAt: true,
+        creditedAt: true,
+      },
+    });
+
+    const pendingCoins = purchases
+      .filter((p) => p.status === 'PENDING' || p.status === 'CONFIRMED')
+      .reduce((sum, p) => sum + p.vibReward, 0);
+
+    res.json({ data: purchases, pendingCoins });
+  } catch (error: any) {
+    sendServerError(res, error);
+  }
+};
+
 export const trackAffiliateClick = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const { productId } = req.body;

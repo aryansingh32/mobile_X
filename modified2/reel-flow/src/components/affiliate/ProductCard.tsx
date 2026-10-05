@@ -12,7 +12,7 @@ interface Props {
   onPress: (product: AffiliateProduct) => void;
 }
 
-export const ProductCard: React.FC<Props> = ({ product, variant = 'grid', onPress }) => {
+const ProductCardImpl: React.FC<Props> = ({ product, variant = 'grid', onPress }) => {
   const [loaded, setLoaded] = useState(false);
   const isRow = variant === 'row';
 
@@ -49,6 +49,18 @@ export const ProductCard: React.FC<Props> = ({ product, variant = 'grid', onPres
     </TouchableOpacity>
   );
 };
+
+/**
+ * Memoized: StoreScreen renders these in a 2-column grid plus three
+ * horizontal shelves, and its header re-renders on every keystroke in the
+ * search box. Without this, typing one character re-rendered every product
+ * card on screen — the cards each hold an <Image>, so that was the most
+ * expensive avoidable work in the store.
+ *
+ * `onPress` is stable (useCallback in StoreScreen) and `product` comes from
+ * state, so the default shallow comparison is sufficient here.
+ */
+export const ProductCard = React.memo(ProductCardImpl);
 
 const styles = StyleSheet.create({
   card: {

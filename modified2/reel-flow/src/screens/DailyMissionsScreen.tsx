@@ -2,18 +2,21 @@ import { useShallow } from 'zustand/react/shallow';
 import React, { useEffect, useState, useRef } from 'react';
 import { ScrollView, StyleSheet, Text, View, Image } from 'react-native';
 import { Gift } from 'lucide-react-native';
-import { claimDailyMissions, getDailyMissions } from '../api/user';
+import { claimDailyMissions, getDailyMissionsWithBonus } from '../api/user';
 import { useAppStore } from '../store/useAppStore';
 import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from '../constants/theme';
 import ScreenHeader from '../components/ui/ScreenHeader';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppButton from '../components/ui/AppButton';
 import AnimatedProgressBar from '../components/ui/AnimatedProgressBar';
 import CoinRain from '../components/ui/CoinRain';
 import { Shimmer } from '../components/ui/Shimmer';
 import { useToast } from '../components/ui/Toast';
 import { VIBIcon } from '../components/ui/VIBIcon';
+import { FadeInItem } from '../components/ui/FadeInItem';
 
 export const DailyMissionsScreen = ({ onBack }: { onBack: () => void }) => {
+  const insets = useSafeAreaInsets();
   const { updateBalance } = useAppStore(useShallow(s => ({ updateBalance: s.updateBalance })));
   const { showToast } = useToast();
   const [missions, setMissions] = useState<any[]>([]);
@@ -24,15 +27,21 @@ export const DailyMissionsScreen = ({ onBack }: { onBack: () => void }) => {
 
   useEffect(() => {
     let mounted = true;
-    getDailyMissions()
-      .then((data) => { if (mounted) setMissions(data || []); })
+    getDailyMissionsWithBonus()
+      .then(({ missions: data, bonusCoins: bonus }) => {
+        if (!mounted) return;
+        setMissions(data || []);
+        setBonusCoins(bonus);
+      })
       .catch(() => { if (mounted) setMissions([]); })
       .finally(() => { if (mounted) setLoading(false); });
     return () => { mounted = false; };
   }, []);
 
   const allComplete = missions.length > 0 && missions.every((m) => m.completed || (m.progress || 0) >= (m.targetCount || m.target || 1));
-  const totalReward = missions.reduce((sum, m) => sum + (m.rewardCoins ?? m.reward ?? 0), 0);
+  // The all-complete bonus is its own admin setting (daily_mission_bonus_coins);
+  // it used to show the sum of the individual mission rewards instead.
+  const [bonusCoins, setBonusCoins] = useState<number | null>(null);
   // Distinct from `allComplete` (mission completion, which stays true for
   // the rest of the day once earned) — without this, the button kept
   // saying "Claim Bonus" and stayed tappable after a successful claim,
@@ -65,11 +74,11 @@ export const DailyMissionsScreen = ({ onBack }: { onBack: () => void }) => {
   return (
     <View style={styles.root}>
       <ScreenHeader title="Daily Mission" onBack={onBack} />
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + SPACING.lg }]} showsVerticalScrollIndicator={false}>
         <View style={styles.heroCard}>
           <Gift size={32} color={COLORS.yellow} />
           <View style={{flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center', marginTop: SPACING.sm}}>
-            <Text style={[styles.heroTitle, {marginTop: 0}]}>Complete all missions to get {totalReward || 100} bonus </Text>
+            <Text style={[styles.heroTitle, {marginTop: 0}]}>Complete all missions for a {bonusCoins ?? '…'} bonus </Text>
             <VIBIcon size={16} animated />
           </View>
         </View>
@@ -77,19 +86,19 @@ export const DailyMissionsScreen = ({ onBack }: { onBack: () => void }) => {
         {loading ? (
           [0, 1, 2].map((i) => <Shimmer key={i} width="100%" height={72} borderRadius={16} style={{ marginBottom: 12 }} />)
         ) : (
-          missions.map((mission) => {
+          missions.map((mission, index) => {
             const target = mission.targetCount || mission.target || 1;
             const progress = mission.progress || 0;
             const reward = mission.rewardCoins ?? mission.reward ?? 0;
             return (
-              <View key={mission.id} style={styles.card}>
+              <FadeInItem key={mission.id} index={index} style={styles.card}>
                 <View style={styles.cardTop}>
                   <Text style={styles.cardTitle}>{mission.title}</Text>
                   <Text style={styles.cardReward}>+{reward}</Text>
                 </View>
                 <AnimatedProgressBar progress={progress / target} height={6} />
                 <Text style={styles.cardProgress}>{progress}/{target}</Text>
-              </View>
+              </FadeInItem>
             );
           })
         )}

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Filter, ArrowUp, ArrowDown, Settings } from 'lucide-react';
-import { api, getCategories, getRssSources, updateCategory, updateRssSource } from '../services/api';
+import { getCategories, getRssSources, updateCategory, updateRssSource } from '../services/api';
 
 const DiscoverFiltersPage = () => {
   const [categories, setCategories] = useState<any[]>([]);

@@ -36,3 +36,22 @@ export const trackAffiliateClick = async (productId: number): Promise<{ affiliat
   const { data } = await apiClient.post('/api/affiliate/click', { productId });
   return data.data;
 };
+
+export interface AffiliatePurchase {
+  id: number;
+  productTitle: string;
+  vibReward: number;
+  status: 'PENDING' | 'CONFIRMED' | 'CREDITED' | 'REJECTED';
+  clickedAt: string;
+  creditedAt: string | null;
+}
+
+/**
+ * The user's own purchase records. The store promises "VIB is credited after
+ * your purchase is verified" — verification is a manual admin step, so this
+ * is what lets a user actually see where that stands.
+ */
+export const getMyAffiliatePurchases = async () => {
+  const { data } = await apiClient.get('/api/affiliate/purchases');
+  return data as { data: AffiliatePurchase[]; pendingCoins: number };
+};

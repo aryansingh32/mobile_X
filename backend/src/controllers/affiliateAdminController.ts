@@ -26,6 +26,31 @@ const validateNonNegativeInts = (fields: { value: unknown; name: string; min?: n
 
 const PRODUCT_SECTIONS = ['FEATURED', 'TRENDING', 'DEALS', 'GENERAL'];
 
+/**
+ * Only http(s) URLs may be stored.
+ *
+ * These values are handed straight to `Linking.openURL()` in the app
+ * (StoreScreen.tsx's handleBuy / handleBannerPress) and to <Image source>.
+ * Nothing validated the scheme, so a mistyped — or malicious — admin entry
+ * could persist a `javascript:`, `file:` or arbitrary deep-link URL that the
+ * app would then hand to the OS. Validate at the write boundary so bad data
+ * can't reach a device in the first place.
+ */
+const validateHttpUrl = (value: unknown, name: string, required = true): string | null => {
+  if (value === undefined || value === null || String(value).trim() === '') {
+    return required ? `${name} is required` : null;
+  }
+  try {
+    const parsed = new URL(String(value).trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return `${name} must be an http(s) URL`;
+    }
+    return null;
+  } catch {
+    return `${name} must be a valid absolute URL`;
+  }
+};
+
 // ─────────────────────────────────────────────────────────
 // PRODUCTS
 // ─────────────────────────────────────────────────────────
@@ -49,7 +74,9 @@ export const createAffiliateProduct = async (req: AuthRequest, res: Response): P
     const validationError = validateNonNegativeInts([
       { value: vibReward, name: 'vibReward' },
       { value: sortOrder, name: 'sortOrder' },
-    ]);
+    ])
+      ?? validateHttpUrl(affiliateUrl, 'affiliateUrl')
+      ?? validateHttpUrl(imageUrl, 'imageUrl');
     if (validationError) {
       res.status(400).json({ error: validationError });
       return;
@@ -94,7 +121,9 @@ export const updateAffiliateProduct = async (req: AuthRequest, res: Response): P
     const validationError = validateNonNegativeInts([
       { value: req.body.vibReward, name: 'vibReward' },
       { value: req.body.sortOrder, name: 'sortOrder' },
-    ]);
+    ])
+      ?? validateHttpUrl(req.body.affiliateUrl, 'affiliateUrl', false)
+      ?? validateHttpUrl(req.body.imageUrl, 'imageUrl', false);
     if (validationError) {
       res.status(400).json({ error: validationError });
       return;
@@ -172,7 +201,11 @@ export const createAffiliateBanner = async (req: AuthRequest, res: Response): Pr
       res.status(400).json({ error: `linkType must be one of: ${BANNER_LINK_TYPES.join(', ')}` });
       return;
     }
-    const validationError = validateNonNegativeInts([{ value: sortOrder, name: 'sortOrder' }]);
+    const validationError = validateNonNegativeInts([{ value: sortOrder, name: 'sortOrder' }])
+      ?? validateHttpUrl(imageUrl, 'imageUrl')
+      // linkValue is only a URL for linkType URL — for PRODUCT it's an id and
+      // for CATEGORY it's a category name, neither of which is opened.
+      ?? (normalizedLinkType === 'URL' ? validateHttpUrl(linkValue, 'linkValue') : null);
     if (validationError) {
       res.status(400).json({ error: validationError });
       return;
@@ -215,6 +248,19 @@ export const updateAffiliateBanner = async (req: AuthRequest, res: Response): Pr
     if (req.body.linkValue !== undefined) data.linkValue = String(req.body.linkValue).trim();
     if (req.body.sortOrder !== undefined) data.sortOrder = Number(req.body.sortOrder);
     if (req.body.isActive !== undefined) data.isActive = !!req.body.isActive;
+
+    // Validate against the resulting state, not just the fields in this
+    // request — changing linkType to URL without touching linkValue must
+    // still check the existing linkValue is a safe URL.
+    const effectiveLinkType = data.linkType ?? before.linkType;
+    const effectiveLinkValue = data.linkValue ?? before.linkValue;
+    const urlError = validateHttpUrl(req.body.imageUrl, 'imageUrl', false)
+      ?? (effectiveLinkType === 'URL' ? validateHttpUrl(effectiveLinkValue, 'linkValue') : null);
+    if (urlError) {
+      res.status(400).json({ error: urlError });
+      return;
+    }
+
     data.updatedBy = req.user.id;
 
     const banner = await prisma.affiliateBanner.update({ where: { id }, data });
@@ -301,7 +347,13 @@ export const updateAffiliatePurchase = async (req: AuthRequest, res: Response): 
       data.status = normalizedStatus;
     }
 
-    const purchase = await prisma.affiliatePurchase.update({ where: { id }, data });
+    // Never touch a row that was credited after we read it.
+    const changed = await prisma.affiliatePurchase.updateMany({ where: { id, status: { not: 'CREDITED' } }, data });
+    if (changed.count !== 1) {
+      res.status(409).json({ error: 'Already credited — cannot edit a credited record' });
+      return;
+    }
+    const purchase = await prisma.affiliatePurchase.findUnique({ where: { id } });
     await logAction(req.user.id, 'UPDATE_AFFILIATE_PURCHASE', { id, before, after: purchase });
     res.json({ data: purchase });
   } catch (error: any) {
@@ -331,17 +383,39 @@ export const creditAffiliatePurchase = async (req: AuthRequest, res: Response): 
     // idempotencyKey (`${source}:${userId}:${sessionId}`) is unique per
     // purchase — a double-tapped Credit button (or a retry) can never pay
     // twice, same P2002-dedupe guarantee used everywhere else in the ledger.
-    await addLedgerEntry(purchase.userId, purchase.vibReward, 'AFFILIATE_PURCHASE', clientIp, `affiliate-purchase-${purchase.id}`);
-
-    const updated = await prisma.affiliatePurchase.update({
-      where: { id },
-      data: { status: 'CREDITED', creditedAt: new Date(), creditedBy: req.user.id },
+    //
+    // Both writes run in one transaction: previously the ledger entry was
+    // committed before the status update, so a failure in between left the
+    // user paid while the row stayed PENDING — and the retry would then hit
+    // the P2002 guard below and report "already credited" while the record
+    // stayed wrong forever.
+    const updated = await prisma.$transaction(async (tx) => {
+      // Conditional flip so a reject landing at the same moment can't be
+      // overwritten (or overwrite this) after coins are paid.
+      const flipped = await tx.affiliatePurchase.updateMany({
+        where: { id, status: { in: ['PENDING', 'CONFIRMED'] } },
+        data: { status: 'CREDITED', creditedAt: new Date(), creditedBy: req.user.id },
+      });
+      if (flipped.count !== 1) throw Object.assign(new Error('already processed'), { code: 'P2002' });
+      // addLedgerEntry rejects 0 by design; a 0-VIB purchase is just marked.
+      if (purchase.vibReward > 0) {
+        await addLedgerEntry(
+          purchase.userId,
+          purchase.vibReward,
+          'AFFILIATE_PURCHASE',
+          clientIp,
+          `affiliate-purchase-${purchase.id}`,
+          undefined,
+          tx,
+        );
+      }
+      return tx.affiliatePurchase.findUnique({ where: { id } });
     });
     await logAction(req.user.id, 'CREDIT_AFFILIATE_PURCHASE', { id, userId: purchase.userId, vibReward: purchase.vibReward });
     res.json({ data: updated });
   } catch (error: any) {
     if (error.code === 'P2002') {
-      res.status(409).json({ error: 'This purchase has already been credited' });
+      res.status(409).json({ error: 'This purchase has already been processed' });
       return;
     }
     sendServerError(res, error);

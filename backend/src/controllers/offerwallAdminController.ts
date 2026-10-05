@@ -1,7 +1,10 @@
 import { Response } from 'express';
+import requestIp from 'request-ip';
 import prisma from '../config/db';
 import { AuthRequest } from '../middlewares/authMiddleware';
 import { sendServerError } from '../utils/errorResponse';
+import { addLedgerEntry } from '../services/ledgerService';
+import { recordServerMetric } from '../services/missionService';
 
 const paramInt = (value: unknown): number => parseInt(String(value ?? ''), 10);
 
@@ -140,21 +143,129 @@ export const deleteOfferwallTask = async (req: AuthRequest, res: Response): Prom
   }
 };
 
+const COMPLETION_STATUSES = ['PENDING', 'CREDITED', 'REJECTED'];
+
 export const getOfferwallCompletions = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { taskId } = req.query;
+    const { taskId, status } = req.query;
     const where: any = {};
     if (typeof taskId === 'string' && taskId.trim()) where.taskId = parseInt(taskId, 10);
+    if (typeof status === 'string' && status.trim()) {
+      const normalized = status.trim().toUpperCase();
+      if (!COMPLETION_STATUSES.includes(normalized)) {
+        res.status(400).json({ error: `status must be one of: ${COMPLETION_STATUSES.join(', ')}` });
+        return;
+      }
+      where.status = normalized;
+    }
 
     const completions = await prisma.offerwallCompletion.findMany({
       where,
-      orderBy: { completedAt: 'desc' },
+      // Pending claims first so the review queue is what an operator sees.
+      orderBy: [{ status: 'asc' }, { completedAt: 'desc' }],
       take: 500,
       include: {
         user: { select: { id: true, name: true, email: true } },
       },
     });
-    res.json({ data: completions });
+
+    const pendingCount = await prisma.offerwallCompletion.count({ where: { status: 'PENDING' } });
+    res.json({ data: completions, pendingCount });
+  } catch (error: any) {
+    sendServerError(res, error);
+  }
+};
+
+/**
+ * POST /api/admin/offerwall/completions/:id/review — approve or reject a
+ * self-attested task completion.
+ *
+ * Approving is the only path that credits coins for a client-claimed task
+ * (see the note on POST /complete). The ledger write and the status update
+ * share one transaction, and the idempotency key is derived from the
+ * completion row's id, so a double-tapped Approve can never pay twice.
+ */
+export const reviewOfferwallCompletion = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const id = parseInt(String(req.params.id ?? ''), 10);
+    if (!Number.isInteger(id)) {
+      res.status(400).json({ error: 'Invalid completion id' });
+      return;
+    }
+
+    const action = String(req.body.action ?? '').trim().toUpperCase();
+    if (action !== 'APPROVE' && action !== 'REJECT') {
+      res.status(400).json({ error: 'action must be APPROVE or REJECT' });
+      return;
+    }
+
+    const adminNotes = req.body.adminNotes ? String(req.body.adminNotes).trim().slice(0, 1000) : null;
+
+    const completion = await prisma.offerwallCompletion.findUnique({ where: { id } });
+    if (!completion) {
+      res.status(404).json({ error: 'Completion not found' });
+      return;
+    }
+    if (completion.status !== 'PENDING') {
+      res.status(409).json({ error: `This completion was already ${completion.status.toLowerCase()}` });
+      return;
+    }
+
+    if (action === 'REJECT') {
+      // Conditional on PENDING: two reviewers acting at once could otherwise
+      // mark an already-credited completion REJECTED (coins paid, record lies).
+      const flipped = await prisma.offerwallCompletion.updateMany({
+        where: { id, status: 'PENDING' },
+        data: { status: 'REJECTED', reviewedAt: new Date(), reviewedBy: req.user.id, adminNotes },
+      });
+      if (flipped.count !== 1) {
+        res.status(409).json({ error: 'This completion was already reviewed' });
+        return;
+      }
+      const updated = await prisma.offerwallCompletion.findUnique({ where: { id } });
+      await logAction(req.user.id, 'REJECT_OFFERWALL_COMPLETION', { id, userId: completion.userId });
+      res.json({ data: updated });
+      return;
+    }
+
+    const clientIp = requestIp.getClientIp(req) || 'unknown';
+    try {
+      const updated = await prisma.$transaction(async (tx) => {
+        const flipped = await tx.offerwallCompletion.updateMany({
+          where: { id, status: 'PENDING' },
+          data: { status: 'CREDITED', reviewedAt: new Date(), reviewedBy: req.user.id, adminNotes },
+        });
+        if (flipped.count !== 1) {
+          throw Object.assign(new Error('already reviewed'), { code: 'P2002' });
+        }
+        if (completion.rewardCoins > 0) {
+          await addLedgerEntry(
+            completion.userId,
+            completion.rewardCoins,
+            'OFFERWALL_TASK',
+            clientIp,
+            `offerwall-completion-${completion.id}`,
+            undefined,
+            tx,
+          );
+        }
+        return tx.offerwallCompletion.findUnique({ where: { id } });
+      });
+
+      // Offerwall missions advance only on a reviewed, credited completion.
+      await recordServerMetric(completion.userId, { OFFERWALL: 1 });
+
+      await logAction(req.user.id, 'CREDIT_OFFERWALL_COMPLETION', {
+        id, userId: completion.userId, rewardCoins: completion.rewardCoins,
+      });
+      res.json({ data: updated });
+    } catch (error: any) {
+      if (error.code === 'P2002') {
+        res.status(409).json({ error: 'This completion was already reviewed' });
+        return;
+      }
+      throw error;
+    }
   } catch (error: any) {
     sendServerError(res, error);
   }

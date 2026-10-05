@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Target, Users } from 'lucide-react';
+import { Target } from 'lucide-react';
 import { api } from '../services/api';
 
 const Retention = () => {

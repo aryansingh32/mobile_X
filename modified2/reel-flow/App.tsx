@@ -1,11 +1,15 @@
+// Initialised at module load, before any component renders, so a crash during
+// the very first render is still captured. No-op without a configured DSN.
+import { initErrorReporting } from './src/utils/errorReporting';
+initErrorReporting();
+
 import { StatusBar } from 'expo-status-bar';
 import { AppState, BackHandler, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useState, useEffect, useRef, useCallback } from 'react';
-import mobileAds, { MaxAdContentRating } from 'react-native-google-mobile-ads';
-import { requestTrackingPermissionsAsync } from 'expo-tracking-transparency';
-import { isRealDevice } from './src/utils/deviceSafety';
+import { initializeAds, loadAdWhenReady, PRELOAD_MAX_AGE_MS } from './src/utils/adSdk';
 import { useAppStore } from './src/store/useAppStore';
+import { useShallow } from 'zustand/react/shallow';
 import SplashScreen from './src/screens/SplashScreen';
 import { RemoteConfigProvider } from './src/providers/RemoteConfigProvider';
 import { ScreenFocusProvider } from './src/providers/ScreenFocusContext';
@@ -65,7 +69,9 @@ function MainApp() {
   const pushOverlay = useCallback((screen: OverlayScreen) => setOverlayStack((s) => [...s, screen]), []);
   const popOverlay = useCallback(() => setOverlayStack((s) => s.slice(0, -1)), []);
   const currentOverlay = overlayStack.length ? overlayStack[overlayStack.length - 1] : null;
-  const { isAdPlaying, setAdPlaying, canWatchAd } = useAppStore();
+  // Selector + shallow compare: a bare useAppStore() re-rendered the whole
+  // app shell on every store write (telemetry ticks, balance updates, ...).
+  const { isAdPlaying, setAdPlaying, canWatchAd } = useAppStore(useShallow((s) => ({ isAdPlaying: s.isAdPlaying, setAdPlaying: s.setAdPlaying, canWatchAd: s.canWatchAd })));
   const homeScreenRef = useRef<HomeScreenHandle>(null);
   const gamesScreenRef = useRef<GamesScreenHandle>(null);
 
@@ -118,8 +124,8 @@ function MainApp() {
   const { config: navAdConfig, canShow, recordShown } = useAdPlacement('nav_transition_interstitial');
   const { config: appOpenConfig, canShow: canShowAppOpen, recordShown: recordAppOpenShown } = useAdPlacement('app_open');
   const { config: walletAdConfig, canShow: canShowWallet, recordShown: recordWalletShown } = useAdPlacement('wallet_interstitial');
-  const navAdsEnabled = useFeatureFlag('nav_ads_enabled', true);
-  const navInterstitialUnitId = useAdUnitId(navAdConfig?.adUnitKey ?? 'GAME_COMPLETION', TestIds.INTERSTITIAL);
+  const navAdsEnabled = useFeatureFlag('nav_ads_enabled', false);
+  const navInterstitialUnitId = useAdUnitId(navAdConfig?.adUnitKey ?? 'INTERSTITIAL_NAV', TestIds.INTERSTITIAL);
   const appOpenUnitId = useAdUnitId(appOpenConfig?.adUnitKey ?? 'APP_OPEN', TestIds.APP_OPEN);
   const walletAdUnitId = useAdUnitId(walletAdConfig?.adUnitKey ?? 'WALLET_INTERSTITIAL', TestIds.INTERSTITIAL);
   const actionsSinceAd = useRef(0);
@@ -127,6 +133,9 @@ function MainApp() {
   const appOpenRequestedRef = useRef(false);
   const lastAppOpenShownRef = useRef(0);
   const MIN_APP_OPEN_INTERVAL_MS = 5 * 60 * 1000; // 5 minutes
+  const MIN_BACKGROUND_MS = 30 * 1000;
+  const backgroundedAtRef = useRef(0);
+  const backgroundedDuringAdRef = useRef(false);
 
   // Pre-loaded ad references for navigation and wallet interstitials (avoids delay)
   const preloadedNavAdRef = useRef<InterstitialAd | null>(null);
@@ -136,50 +145,89 @@ function MainApp() {
   const preloadedAppOpenAdRef = useRef<AppOpenAd | null>(null);
   const preloadedAppOpenReadyRef = useRef(false);
 
-  const preloadNavAd = useCallback(() => {
+  const preloadNavAd = useCallback((attempt = 0) => {
     if (!navInterstitialUnitId) return;
     preloadedNavReadyRef.current = false;
-    const ad = InterstitialAd.createForAdRequest(navInterstitialUnitId, {
-      requestNonPersonalizedAdsOnly: true,
-    });
+    const ad = InterstitialAd.createForAdRequest(navInterstitialUnitId);
     const unsub = ad.addAdEventListener(AdEventType.LOADED, () => {
       preloadedNavAdRef.current = ad;
       preloadedNavReadyRef.current = true;
       unsub();
+      unsubError();
+      // Preloaded ads expire (~1h); drop this one rather than show a dead ad.
+      setTimeout(() => {
+        if (preloadedNavAdRef.current === ad) {
+          preloadedNavAdRef.current = null;
+          preloadedNavReadyRef.current = false;
+        }
+      }, PRELOAD_MAX_AGE_MS);
     });
-    ad.load();
+    // A failed preload used to be silent and never retried, leaving the
+    // placement without an ad for the rest of the session.
+    const unsubError = ad.addAdEventListener(AdEventType.ERROR, () => {
+      unsub();
+      unsubError();
+      if (attempt < 3) setTimeout(() => preloadNavAd(attempt + 1), 30_000 * (attempt + 1));
+    });
+    loadAdWhenReady(ad);
   }, [navInterstitialUnitId]);
 
-  const preloadWalletAd = useCallback(() => {
+  const preloadWalletAd = useCallback((attempt = 0) => {
     if (!walletAdUnitId) return;
     preloadedWalletReadyRef.current = false;
-    const ad = InterstitialAd.createForAdRequest(walletAdUnitId, {
-      requestNonPersonalizedAdsOnly: true,
-    });
+    const ad = InterstitialAd.createForAdRequest(walletAdUnitId);
     const unsub = ad.addAdEventListener(AdEventType.LOADED, () => {
       preloadedWalletAdRef.current = ad;
       preloadedWalletReadyRef.current = true;
       unsub();
+      unsubError();
+      // Preloaded ads expire (~1h); drop this one rather than show a dead ad.
+      setTimeout(() => {
+        if (preloadedWalletAdRef.current === ad) {
+          preloadedWalletAdRef.current = null;
+          preloadedWalletReadyRef.current = false;
+        }
+      }, PRELOAD_MAX_AGE_MS);
     });
-    ad.load();
+    // A failed preload used to be silent and never retried, leaving the
+    // placement without an ad for the rest of the session.
+    const unsubError = ad.addAdEventListener(AdEventType.ERROR, () => {
+      unsub();
+      unsubError();
+      if (attempt < 3) setTimeout(() => preloadWalletAd(attempt + 1), 30_000 * (attempt + 1));
+    });
+    loadAdWhenReady(ad);
   }, [walletAdUnitId]);
 
   useEffect(() => {
     if (navInterstitialUnitId) preloadNavAd();
   }, [navInterstitialUnitId, preloadNavAd]);
 
-  const preloadAppOpenAd = useCallback(() => {
+  const preloadAppOpenAd = useCallback((attempt = 0) => {
     if (!appOpenUnitId) return;
     preloadedAppOpenReadyRef.current = false;
-    const ad = AppOpenAd.createForAdRequest(appOpenUnitId, {
-      requestNonPersonalizedAdsOnly: true,
-    });
+    const ad = AppOpenAd.createForAdRequest(appOpenUnitId);
     const unsub = ad.addAdEventListener(AdEventType.LOADED, () => {
       preloadedAppOpenAdRef.current = ad;
       preloadedAppOpenReadyRef.current = true;
       unsub();
+      unsubError();
+      // Preloaded ads expire (~1h); drop this one rather than show a dead ad.
+      setTimeout(() => {
+        if (preloadedAppOpenAdRef.current === ad) {
+          preloadedAppOpenAdRef.current = null;
+          preloadedAppOpenReadyRef.current = false;
+        }
+      }, PRELOAD_MAX_AGE_MS);
     });
-    ad.load();
+    // A failed preload used to be silent and never retried, leaving the
+    // placement without an ad for the rest of the session.
+    const unsubError = ad.addAdEventListener(AdEventType.ERROR, () => {
+      unsub();
+      unsubError();
+      if (attempt < 3) setTimeout(() => preloadAppOpenAd(attempt + 1), 30_000 * (attempt + 1));
+    });
+    loadAdWhenReady(ad);
   }, [appOpenUnitId]);
 
   useEffect(() => {
@@ -357,37 +405,15 @@ function MainApp() {
   ]);
 
   useEffect(() => {
-    const initializeAds = async () => {
-      try {
-        // On a non-dev emulator: do not initialize ad SDK
-        const realDevice = await isRealDevice();
-        if (!realDevice && !__DEV__) {
-          console.warn('Ad SDK disabled: running on emulator');
-          return;
-        }
-
-        // Request ATT permission on iOS first
-        await requestTrackingPermissionsAsync();
-
-        await mobileAds().setRequestConfiguration({
-          maxAdContentRating: MaxAdContentRating.G,
-          tagForChildDirectedTreatment: false,
-          tagForUnderAgeOfConsent: false,
-        });
-
-        await mobileAds().initialize();
-      } catch (err) {
-        console.warn('Failed to initialize AdMob SDK:', err);
-      }
-    };
-
+    // Consent -> ATT -> configuration -> initialize, in that order. Every
+    // ad.load() below waits on this via loadAdWhenReady().
     initializeAds();
   }, []);
 
   useEffect(() => {
     const showAppOpenAd = () => {
       // First-launch grace: skip AppOpen ad if the user just launched the app (totalActions is 0)
-      if (!appOpenUnitId || appOpenRequestedRef.current || isAdPlaying || isAdPenalized() || !canShowAppOpen(1, 1) || totalActions.current === 0) {
+      if (!appOpenUnitId || appOpenRequestedRef.current || useAppStore.getState().isAdPlaying || isAdPenalized() || !canShowAppOpen(1, 1) || totalActions.current === 0) {
         return;
       }
       if (Date.now() - lastAppOpenShownRef.current < MIN_APP_OPEN_INTERVAL_MS) {
@@ -459,17 +485,37 @@ function MainApp() {
       }
     };
 
-    showAppOpenAd();
+    // App-open ads are for a genuine return to the app only. On Android every
+    // full-screen ad is its own Activity, so closing a rewarded/interstitial
+    // ad also fires background -> active. Showing here then stacked an
+    // app-open ad directly on top of the ad the user just closed (an AdMob
+    // policy problem), and the effect used to call showAppOpenAd() on every
+    // re-run too, including the moment isAdPlaying flipped back to false.
+    // So: only after >= MIN_BACKGROUND_MS truly away, and never when the
+    // backgrounding started while one of our own ads was on screen.
     const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'background' || state === 'inactive') {
+        if (backgroundedAtRef.current === 0) {
+          backgroundedAtRef.current = Date.now();
+          backgroundedDuringAdRef.current = useAppStore.getState().isAdPlaying;
+        }
+        return;
+      }
       if (state === 'active') {
-        showAppOpenAd();
+        const awayMs = backgroundedAtRef.current ? Date.now() - backgroundedAtRef.current : 0;
+        const wasOurAd = backgroundedDuringAdRef.current;
+        backgroundedAtRef.current = 0;
+        backgroundedDuringAdRef.current = false;
+        if (!wasOurAd && awayMs >= MIN_BACKGROUND_MS) showAppOpenAd();
       }
     });
+    // Warm the cache so a later foreground can show instantly.
+    if (!preloadedAppOpenReadyRef.current) preloadAppOpenAd();
 
     return () => {
       subscription.remove();
     };
-  }, [appOpenUnitId, canShowAppOpen, isAdPlaying, recordAppOpenShown, setAdPlaying]);
+  }, [appOpenUnitId, canShowAppOpen, recordAppOpenShown, setAdPlaying, preloadAppOpenAd]);
 
   useEffect(() => {
     let mounted = true;
@@ -479,7 +525,7 @@ function MainApp() {
     };
 
     sendActivity();
-    const interval = setInterval(sendActivity, 30000);
+    const interval = setInterval(sendActivity, 60000);
     return () => {
       mounted = false;
       clearInterval(interval);
@@ -595,12 +641,19 @@ function MainApp() {
             style={[StyleSheet.absoluteFill, { display: tab === activeTab && !chromeHidden ? 'flex' : 'none' }]}
           >
             <ScreenFocusProvider value={tab === activeTab && !chromeHidden}>
-              {renderTabContent(tab)}
+              {/* Per-tab boundary: a render error in one tab (a bad API
+                  shape, a third-party ad/video view) used to take down the
+                  whole app via the root boundary. */}
+              <ErrorBoundary>{renderTabContent(tab)}</ErrorBoundary>
             </ScreenFocusProvider>
           </View>
         ))}
       </View>
-      {chromeHidden ? <View style={StyleSheet.absoluteFill}>{renderOverlayContent()}</View> : null}
+      {chromeHidden ? (
+        <View style={StyleSheet.absoluteFill}>
+          <ErrorBoundary key={currentOverlay ?? (showGames ? 'games' : 'missions')}>{renderOverlayContent()}</ErrorBoundary>
+        </View>
+      ) : null}
       {!chromeHidden ? <BottomNavBar activeTab={activeTab} onTabChange={handleTabChange} /> : null}
       {!chromeHidden ? <TabTooltip tab={activeTab} onDismiss={noop} /> : null}
     </View>
@@ -608,7 +661,7 @@ function MainApp() {
 }
 
 export default function App() {
-  const { token, hydrated, hasCompletedOnboarding, isOffline } = useAppStore();
+  const { token, hydrated, hasCompletedOnboarding, isOffline } = useAppStore(useShallow((s) => ({ token: s.token, hydrated: s.hydrated, hasCompletedOnboarding: s.hasCompletedOnboarding, isOffline: s.isOffline })));
   const maintenanceMode = useFeatureFlag('maintenance_mode', false);
   // SplashScreen's own onFinish only fires once its entrance animation AND
   // its hero-image preload both complete — previously this was never

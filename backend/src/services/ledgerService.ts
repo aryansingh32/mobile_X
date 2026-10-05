@@ -26,6 +26,28 @@ const sumEffectiveBalance = async (client: LedgerClient, userId: number): Promis
 
 export const getBalance = async (userId: number): Promise<number> => sumEffectiveBalance(prisma, userId);
 
+/**
+ * Effective balances for many users in one query.
+ *
+ * Exists so the admin user list can't compute balance differently from
+ * everywhere else. It previously ran its own `coinLedger.groupBy` with no
+ * source filter at all, so a shadow-banned user's quarantined earnings were
+ * summed into the balance shown to admins — inflating exactly the accounts a
+ * fraud analyst is looking at, and disagreeing with both the user's own
+ * wallet and the withdrawal debit check.
+ */
+export const getBalancesForUsers = async (userIds: number[]): Promise<Map<number, number>> => {
+  if (userIds.length === 0) return new Map();
+
+  const rows = await prisma.coinLedger.groupBy({
+    by: ['userId'],
+    where: { userId: { in: userIds }, ...EXCLUDE_SHADOW_SOURCES },
+    _sum: { amount: true },
+  });
+
+  return new Map(rows.map((row) => [row.userId, row._sum.amount || 0]));
+};
+
 const hashValue = (value: string): string =>
   crypto.createHash('sha256').update(value).digest('hex');
 
@@ -70,7 +92,9 @@ export const addLedgerEntry = async (
     if (amount < 0) {
       const balance = await sumEffectiveBalance(db, userId);
       if (balance + amount < 0) {
-        throw new Error('Insufficient coin balance');
+        // statusCode makes this a user-facing 400 (sendControllerError) instead
+        // of a generic 500 on a redemption the user simply can't afford.
+        throw Object.assign(new Error('Insufficient coin balance'), { statusCode: 400 });
       }
     }
 

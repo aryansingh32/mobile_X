@@ -4,6 +4,8 @@ import { Bell, Gift, ShoppingBag, Users, CheckCircle2 } from 'lucide-react-nativ
 import { AppNotification, getNotifications, markNotificationRead } from '../api/notifications';
 import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from '../constants/theme';
 import ScreenHeader from '../components/ui/ScreenHeader';
+import { FadeInItem } from '../components/ui/FadeInItem';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import EmptyState from '../components/ui/EmptyState';
 import { Shimmer } from '../components/ui/Shimmer';
 
@@ -29,6 +31,7 @@ const ICON_BY_TYPE: Record<string, React.ComponentType<any>> = {
 };
 
 export const NotificationsScreen = ({ onBack }: { onBack: () => void }) => {
+  const insets = useSafeAreaInsets();
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -109,25 +112,26 @@ export const NotificationsScreen = ({ onBack }: { onBack: () => void }) => {
           subtitle="Offers, rewards, and updates will show up here."
         />
       ) : (
-        <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          {visible.map((notification) => {
+        <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + SPACING.lg }]} showsVerticalScrollIndicator={false}>
+          {visible.map((notification, index) => {
             const Icon = ICON_BY_TYPE[notification.type] || Bell;
             return (
-              <Pressable
-                key={notification.id}
-                style={({ pressed }) => [styles.card, !notification.read && styles.cardUnread, pressed && styles.pressedDim]}
-                onPress={() => readNotification(notification)}
-              >
-                <View style={styles.iconCircle}>
-                  <Icon size={18} color={COLORS.yellow} />
-                </View>
-                <View style={styles.cardBody}>
-                  <Text style={styles.cardTitle}>{notification.title}</Text>
-                  <Text style={styles.cardText} numberOfLines={2}>{notification.body}</Text>
-                  <Text style={styles.cardTime}>{new Date(notification.sentAt).toLocaleString()}</Text>
-                </View>
-                {!notification.read ? <View style={styles.unreadDot} /> : null}
-              </Pressable>
+              <FadeInItem key={notification.id} index={index}>
+                <Pressable
+                  style={({ pressed }) => [styles.card, !notification.read && styles.cardUnread, pressed && styles.pressedDim]}
+                  onPress={() => readNotification(notification)}
+                >
+                  <View style={styles.iconCircle}>
+                    <Icon size={18} color={COLORS.yellow} />
+                  </View>
+                  <View style={styles.cardBody}>
+                    <Text style={styles.cardTitle}>{notification.title}</Text>
+                    <Text style={styles.cardText} numberOfLines={2}>{notification.body}</Text>
+                    <Text style={styles.cardTime}>{new Date(notification.sentAt).toLocaleString()}</Text>
+                  </View>
+                  {!notification.read ? <View style={styles.unreadDot} /> : null}
+                </Pressable>
+              </FadeInItem>
             );
           })}
         </ScrollView>

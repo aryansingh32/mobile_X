@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, CheckSquare, Edit2, Eye, Plus, ToggleLeft, ToggleRight, Trash2, X } from 'lucide-react';
+import { Check, Edit2, Eye, Plus, ToggleLeft, ToggleRight, Trash2, X } from 'lucide-react';
 import { createMission, deleteMission, getMissions, updateMission } from '../services/api';
 
 type MissionForm = {

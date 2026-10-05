@@ -31,6 +31,18 @@ export const NAV_TOKENS = {
   navMarginH: 12,
 } as const;
 
+// BottomNavBar renders `position: absolute, bottom: 0` and reserves
+// `insets.bottom (or 12 fallback) + pillHeight` for itself (see styles.root
+// below) — it floats OVER whatever screen is mounted behind it rather than
+// pushing content up. Every scrollable tab screen must therefore reserve
+// this same height at the bottom of its own content (ScrollView/FlatList
+// contentContainerStyle paddingBottom), or its last row of content renders
+// underneath the floating pill and becomes unreadable/untappable. ShortsFeed
+// already does this by hand for its full-bleed video cards; use this helper
+// everywhere else instead of recomputing the geometry per screen.
+export const getTabBarClearance = (insetsBottom: number): number =>
+  NAV_TOKENS.pillHeight + Math.max(insetsBottom, 12) + 16;
+
 export type TabId = 'home' | 'discover' | 'hot' | 'rewards' | 'wallet';
 
 const HomeIcon = ({ active, color }: { active: boolean; color?: string }) => (

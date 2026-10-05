@@ -18,3 +18,24 @@ export const fetchTrendingShorts = async (limit: number = 10) => {
   const { data } = await apiClient.get('/api/shorts/trending', { params: { limit } });
   return data as { data: any[] };
 };
+
+/**
+ * Reports how long a short was actually on screen.
+ *
+ * The backend endpoint (shortsController.reportWatchTime) already clamps
+ * watchSeconds to a plausible ceiling and enforces a per-video cooldown in
+ * Redis — it just had no caller, so shorts progress was only ever reported
+ * through the far weaker client telemetry counter. Fire-and-forget: this is
+ * analytics/XP, never worth surfacing an error or blocking the feed for.
+ */
+export const reportShortWatch = async (videoId: string, watchSeconds: number): Promise<void> => {
+  if (!videoId || !Number.isFinite(watchSeconds) || watchSeconds < 1) return;
+  try {
+    await apiClient.post('/api/shorts/watch', {
+      videoId,
+      watchSeconds: Math.round(watchSeconds),
+    });
+  } catch {
+    // Intentionally silent.
+  }
+};

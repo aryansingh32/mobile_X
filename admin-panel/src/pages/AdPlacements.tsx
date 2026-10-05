@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { getAdPlacements, createAdPlacement, updateAdPlacement, deleteAdPlacement } from '../services/api';
-import { Radio, Plus, Trash2, Save, X, Zap, Eye, ToggleLeft, ToggleRight } from 'lucide-react';
+import { Radio, Plus, Trash2, Save, X, Zap, ToggleLeft, ToggleRight } from 'lucide-react';
 
 interface AdPlacement {
   id: number; key: string; screen: string; adFormat: string; enabled: boolean;

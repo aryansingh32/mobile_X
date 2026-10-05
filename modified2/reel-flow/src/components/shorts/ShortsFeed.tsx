@@ -5,10 +5,14 @@ import { View, StyleSheet, Dimensions, FlatList, ViewToken, Platform, Text, Pres
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { triggerHaptic } from '../../utils/haptics';
 import { ShortItem, type ShortData, type ShortItemHandle } from './ShortItem';
-import { fetchShorts } from '../../api/shorts';
+import { fetchShorts, reportShortWatch } from '../../api/shorts';
 import { useAppStore } from '../../store/useAppStore';
 import { useConfigStore } from '../../store/useConfigStore';
+import DeviceInfo from 'react-native-device-info';
 import { RewardedInterstitialAd, RewardedAd, RewardedAdEventType, AdEventType, TestIds } from 'react-native-google-mobile-ads';
+import { buildRewardedAd, preloadRewardedAd as preloadRewarded, AD_LOAD_TIMEOUT_MS } from '../../utils/rewardedAd';
+import { loadAdWhenReady } from '../../utils/adSdk';
+import { scheduleBalanceResync } from '../../utils/rewardSync';
 import { claimAdReward } from '../../api/rewards';
 import CoinRain from '../ui/CoinRain';
 import { useAdPlacement, isAdPenalized, getAdPenaltyRemainingSeconds } from '../../hooks/useAdPlacement';
@@ -64,6 +68,19 @@ function ShortsFeedShimmer({ width, height }: { width: number; height: number })
   );
 }
 
+// Each mounted WebView is a full Chromium renderer running the YouTube player
+// (roughly 80-200 MB). The normal window keeps up to four alive (1 behind,
+// active, 2 ahead), which is the most likely OOM-kill on 2-3 GB Android
+// phones. Below 4 GB, keep only the active video and the next one.
+const LOW_MEMORY_DEVICE = (() => {
+  try {
+    const total = DeviceInfo.getTotalMemorySync();
+    return Number.isFinite(total) && total > 0 && total < 4 * 1024 * 1024 * 1024;
+  } catch {
+    return false;
+  }
+})();
+
 export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideoStarted, isFocused = true }: { startVideoId?: string | null; onVideoStarted?: () => void; isFocused?: boolean } = {}) {
   const insets = useSafeAreaInsets();
   const { isAdPlaying, setAdPlaying, canWatchAd, incrementAdCount, updateBalance, trackEvent } = useAppStore(useShallow(s => ({ isAdPlaying: s.isAdPlaying, setAdPlaying: s.setAdPlaying, canWatchAd: s.canWatchAd, incrementAdCount: s.incrementAdCount, updateBalance: s.updateBalance, trackEvent: s.trackEvent })));
@@ -108,6 +125,9 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
 
   const flatListRef = useRef<FlatList<ShortData>>(null);
   const prevActiveRef = useRef(0);
+  // When the currently-active short became active, so the *real* dwell time
+  // can be reported to the server when the user scrolls away from it.
+  const activeSinceRef = useRef(Date.now());
   // Keyed by item id so ShortsFeed can command a specific ShortItem's WebView
   // directly (pauseAndMute) the instant the active index changes, instead of
   // waiting for a prop change to flow through that item's own re-render.
@@ -145,13 +165,13 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
       if (isLoadMore) setFetchingMore(true);
       else setIsLoading(true);
       // Pass seen video IDs to backend to avoid reshowing same videos this session
-      const excludeIds = isLoadMore ? Array.from(seenVideoIds.current) : [];
+      const excludeIds = isLoadMore ? Array.from(seenVideoIds.current).slice(-100) : [];
       const res = await fetchShorts(isLoadMore ? cursor! : undefined, 10, excludeIds, controller.signal);
 
       let fetchedItems: ShortData[] = res.data.map((item: any) => ({
         id: item.videoId,
         username: 'Creator',
-        avatar: 'https://via.placeholder.com/100',
+        avatar: '',
         caption: item.title || 'Amazing short video!',
         sound: 'Original Sound',
         likes: 0,
@@ -277,45 +297,54 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
   useEffect(() => {
     if (deviceId) {
       if (adUnitInterstitial) preloadInterstitialAd();
-      if (adUnitVideo) preloadRewardedAd();
+      if (adUnitVideo) preloadRewardedVideoAd();
     }
   }, [deviceId, adUnitInterstitial, adUnitVideo]);
 
   // ── Pre-loading helpers ──────────────────────────────────
   // Background pre-load — runs silently; when user triggers an ad the
   // pre-loaded instance shows instantly instead of waiting 10+ seconds.
+  // customData is minted by the server (see utils/rewardedAd.ts).
   const preloadInterstitialAd = () => {
-    if (!adUnitInterstitial) return;
+    if (!adUnitInterstitial || !deviceId) return;
     preloadedInterstitialReadyRef.current = false;
-    const ad = RewardedInterstitialAd.createForAdRequest(adUnitInterstitial, {
-      requestNonPersonalizedAdsOnly: true,
-      serverSideVerificationOptions: {
-        customData: `${useAppStore.getState().user?.id || 0}:${deviceId || 'null'}:REWARDED_INTERSTITIAL`
-      }
+    preloadRewarded({
+      kind: 'rewarded_interstitial',
+      unitId: adUnitInterstitial,
+      adType: 'REWARDED_INTERSTITIAL',
+      deviceId,
+      onReady: (ad) => {
+        preloadedInterstitialRef.current = ad as RewardedInterstitialAd;
+        preloadedInterstitialReadyRef.current = true;
+      },
+      onExpire: (ad) => {
+        if (preloadedInterstitialRef.current === ad) {
+          preloadedInterstitialRef.current = null;
+          preloadedInterstitialReadyRef.current = false;
+        }
+      },
     });
-    const unsub = ad.addAdEventListener(RewardedAdEventType.LOADED, () => {
-      preloadedInterstitialRef.current = ad;
-      preloadedInterstitialReadyRef.current = true;
-      unsub();
-    });
-    ad.load();
   };
 
-  const preloadRewardedAd = () => {
-    if (!adUnitVideo) return;
+  const preloadRewardedVideoAd = () => {
+    if (!adUnitVideo || !deviceId) return;
     preloadedRewardedReadyRef.current = false;
-    const ad = RewardedAd.createForAdRequest(adUnitVideo, {
-      requestNonPersonalizedAdsOnly: true,
-      serverSideVerificationOptions: {
-        customData: `${useAppStore.getState().user?.id || 0}:${deviceId || 'null'}:REWARDED`
-      }
+    preloadRewarded({
+      kind: 'rewarded',
+      unitId: adUnitVideo,
+      adType: 'REWARDED',
+      deviceId,
+      onReady: (ad) => {
+        preloadedRewardedRef.current = ad as RewardedAd;
+        preloadedRewardedReadyRef.current = true;
+      },
+      onExpire: (ad) => {
+        if (preloadedRewardedRef.current === ad) {
+          preloadedRewardedRef.current = null;
+          preloadedRewardedReadyRef.current = false;
+        }
+      },
     });
-    const unsub = ad.addAdEventListener(RewardedAdEventType.LOADED, () => {
-      preloadedRewardedRef.current = ad;
-      preloadedRewardedReadyRef.current = true;
-      unsub();
-    });
-    ad.load();
   };
 
   const triggerPostAdLockout = () => {
@@ -323,25 +352,119 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
     setTimeout(() => setUiLocked(false), 1500);
   };
 
+  /**
+   * Shared show/lifecycle for both Shorts ad formats. Always releases the
+   * global ad lock: on CLOSED, on ERROR, and if the ad never loads within
+   * AD_LOAD_TIMEOUT_MS (previously there was no ERROR path at all, so a failed
+   * load left isAdPlaying true and froze every ad trigger in the app).
+   */
+  const runShortsAd = (
+    ad: any,
+    wasPreloaded: boolean,
+    cfg: {
+      placementKey: string;
+      adType: 'REWARDED' | 'REWARDED_INTERSTITIAL';
+      sessionId: string;
+      adCardId: string;
+      coins: number;
+      repreload: () => void;
+    },
+  ) => {
+    const { placementKey, adType, sessionId, adCardId, coins, repreload } = cfg;
+    let settled = false;
+    let loadTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearLoadTimer = () => { if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; } };
+
+    const showAd = () => {
+      clearLoadTimer();
+      reportAdEvent({ placementKey, adType, eventType: 'LOADED', screen: 'SHORTS', sessionId });
+      ad.show();
+    };
+
+    const finish = () => {
+      unsubscribeLoaded(); unsubscribeEarned(); unsubscribeClosed(); unsubscribeError();
+    };
+
+    const fail = (error?: any) => {
+      if (settled) return;
+      settled = true;
+      clearLoadTimer();
+      reportAdEvent({ placementKey, adType, eventType: 'FAILED_TO_LOAD', screen: 'SHORTS', sessionId, errorCode: error?.message });
+      setAdPlaying(false);
+      setLoadingAdId(null);
+      finish();
+      // Drop the ad card so the user isn't left on a dead "Loading video…" slide.
+      setShatteringAdId(adCardId);
+      repreload();
+    };
+
+    const unsubscribeLoaded = ad.addAdEventListener(RewardedAdEventType.LOADED, showAd);
+
+    const unsubscribeEarned = ad.addAdEventListener(RewardedAdEventType.EARNED_REWARD, () => {
+      // SSV credits the coins server-side, whether or not the app was
+      // backgrounded mid-ad. So the earn is always reflected (optimistically)
+      // and reconciled with the real balance — the old "Reward cancelled"
+      // message told users they'd lost coins the server had actually paid.
+      updateBalance(coins);
+      incrementAdCount();
+      setCoinRain({ visible: true, amount: coins });
+      triggerHaptic('success', 'haptics_ad_reward');
+      reportAdEvent({ placementKey, adType, eventType: 'EARNED_REWARD', screen: 'SHORTS', sessionId });
+      scheduleBalanceResync();
+    });
+
+    const unsubscribeClosed = ad.addAdEventListener(AdEventType.CLOSED, () => {
+      settled = true;
+      clearLoadTimer();
+      reportAdEventWithPenaltyCheck({ placementKey, adType, eventType: 'DISMISSED', screen: 'SHORTS', sessionId });
+      setAdPlaying(false);
+      triggerPostAdLockout();
+      finish();
+      setLoadingAdId(null);
+      setShatteringAdId(adCardId);
+      // Pre-load next ad immediately after close
+      repreload();
+    });
+
+    const unsubscribeError = ad.addAdEventListener(AdEventType.ERROR, fail);
+
+    if (wasPreloaded) {
+      showAd();
+    } else {
+      loadTimer = setTimeout(() => fail(new Error('ad load timed out')), AD_LOAD_TIMEOUT_MS);
+      loadAdWhenReady(ad, () => fail(new Error('ads unavailable')));
+    }
+  };
+
+  const failNoAd = (cfg: { placementKey: string; adType: string; sessionId: string; adCardId: string }) => {
+    reportAdEvent({
+      placementKey: cfg.placementKey,
+      adType: cfg.adType,
+      eventType: 'FAILED_TO_LOAD',
+      screen: 'SHORTS',
+      sessionId: cfg.sessionId,
+      errorCode: 'ssv_token_unavailable',
+    });
+    setAdPlaying(false);
+    setLoadingAdId(null);
+    setShatteringAdId(cfg.adCardId);
+  };
+
   const handleInterstitialTrigger = (adCardId: string) => {
-    if (!preloadedInterstitialReadyRef.current) {
-      // No pre-loaded ad ready — silently skip this card
-      setItems(prev => prev.filter(i => i.id !== adCardId));
-      preloadInterstitialAd();
+    // This card is injected automatically, so when no ad can be shown (penalty,
+    // daily limit, another ad up, nothing preloaded) the card is simply
+    // dropped — no alert. It used to claim "Slow down… available again in 0
+    // seconds" whenever the preload hadn't finished, and its load fallback
+    // below it was unreachable.
+    if (!adUnitInterstitial || isAdPlaying || isAdPenalized() || !canWatchAd()) {
+      setShatteringAdId(adCardId);
       return;
     }
 
-    if (!adUnitInterstitial || !canWatchAd() || isAdPlaying || isScrollingRef.current) return;
-    if (isAdPenalized()) {
-      triggerHaptic('warning');
-      Alert.alert('Slow down a bit', formatAdPenaltyMessage(getAdPenaltyRemainingSeconds()));
-      return;
-    }
-    
     setAdPlaying(true);
     adAbortedRef.current = false;
     const sessionId = `shorts-int-${Date.now()}`;
-    
+
     reportAdEvent({
       placementKey: 'shorts_feed_interstitial',
       adType: 'REWARDED_INTERSTITIAL',
@@ -350,64 +473,23 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
       sessionId,
     });
 
-    // Use pre-loaded ad if ready for instant display, otherwise load fresh
-    const rewardedInt = preloadedInterstitialReadyRef.current && preloadedInterstitialRef.current
-      ? preloadedInterstitialRef.current
-      : RewardedInterstitialAd.createForAdRequest(adUnitInterstitial, { 
-          requestNonPersonalizedAdsOnly: true,
-          serverSideVerificationOptions: {
-            customData: `${useAppStore.getState().user?.id || 0}:${deviceId || 'null'}:REWARDED_INTERSTITIAL`
-          }
-        });
-    
+    const preloadedAd = preloadedInterstitialReadyRef.current ? preloadedInterstitialRef.current : null;
     preloadedInterstitialRef.current = null;
     preloadedInterstitialReadyRef.current = false;
 
-    const showAd = () => {
-      reportAdEvent({ placementKey: 'shorts_feed_interstitial', adType: 'REWARDED_INTERSTITIAL', eventType: 'LOADED', screen: 'SHORTS', sessionId });
-      rewardedInt.show();
+    const cfg = {
+      placementKey: 'shorts_feed_interstitial',
+      adType: 'REWARDED_INTERSTITIAL' as const,
+      sessionId,
+      adCardId,
+      coins: useConfigStore.getState().adRewardRules['REWARDED_INTERSTITIAL']?.coinsAwarded ?? 50,
+      repreload: preloadInterstitialAd,
     };
-
-    const unsubscribeLoaded = rewardedInt.addAdEventListener(RewardedAdEventType.LOADED, showAd);
-
-    const unsubscribeEarned = rewardedInt.addAdEventListener(RewardedAdEventType.EARNED_REWARD, async () => {
-      if (!adAbortedRef.current) {
-        try {
-          // SSV handles DB. Optimistic UI update.
-          const rewardedCoinsInt = useConfigStore.getState().adRewardRules['REWARDED_INTERSTITIAL']?.coinsAwarded ?? 50;
-          updateBalance(rewardedCoinsInt);
-          incrementAdCount();
-          trackEvent('ADS_WATCHED_SHORTS', 1);
-          trackEvent('AD_WATCHED', 1);
-          setCoinRain({ visible: true, amount: rewardedCoinsInt });
-          triggerHaptic('success', 'haptics_ad_reward');
-          reportAdEvent({ placementKey: 'shorts_feed_interstitial', adType: 'REWARDED_INTERSTITIAL', eventType: 'EARNED_REWARD', screen: 'SHORTS', sessionId });
-        } catch {
-          // Silently fail — never show backend error details to users
-        }
-      } else {
-        triggerHaptic('error');
-        Alert.alert('Reward cancelled', 'Watch the full video without switching apps to earn VIB.');
-      }
-    });
-
-    const unsubscribeClosed = rewardedInt.addAdEventListener(AdEventType.CLOSED, () => {
-      reportAdEventWithPenaltyCheck({ placementKey: 'shorts_feed_interstitial', adType: 'REWARDED_INTERSTITIAL', eventType: 'DISMISSED', screen: 'SHORTS', sessionId });
-      setAdPlaying(false);
-      triggerPostAdLockout();
-      unsubscribeLoaded();
-      unsubscribeEarned();
-      unsubscribeClosed();
-      setShatteringAdId(adCardId);
-      // Pre-load next ad immediately after close
-      preloadInterstitialAd();
-    });
-
-    // If already loaded (pre-loaded), show immediately. Otherwise trigger load.
-    if (preloadedInterstitialReadyRef.current) {
-      showAd();
+    if (preloadedAd) {
+      runShortsAd(preloadedAd, true, cfg);
     } else {
-      rewardedInt.load();
+      buildRewardedAd('rewarded_interstitial', adUnitInterstitial, 'REWARDED_INTERSTITIAL', deviceId)
+        .then((ad) => (ad ? runShortsAd(ad, false, cfg) : failNoAd(cfg)));
     }
   };
 
@@ -418,72 +500,30 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
       Alert.alert('Slow down a bit', formatAdPenaltyMessage(getAdPenaltyRemainingSeconds()));
       return;
     }
-    
+
     setAdPlaying(true);
     setLoadingAdId(adCardId);
     adAbortedRef.current = false;
     const sessionId = `shorts-rv-${Date.now()}`;
-    
+
     reportAdEvent({ placementKey: 'shorts_feed_rewarded_card', adType: 'REWARDED', eventType: 'REQUESTED', screen: 'SHORTS', sessionId });
 
-    // Use pre-loaded ad if ready for instant display
-    const rewarded = preloadedRewardedReadyRef.current && preloadedRewardedRef.current
-      ? preloadedRewardedRef.current
-      : RewardedAd.createForAdRequest(adUnitVideo, { 
-          requestNonPersonalizedAdsOnly: true,
-          serverSideVerificationOptions: {
-            customData: `${useAppStore.getState().user?.id || 0}:${deviceId || 'null'}:REWARDED`
-          }
-        });
-
-    const wasPreloaded = preloadedRewardedReadyRef.current;
+    const preloadedAd = preloadedRewardedReadyRef.current ? preloadedRewardedRef.current : null;
     preloadedRewardedRef.current = null;
     preloadedRewardedReadyRef.current = false;
 
-    const showAd = () => {
-      reportAdEvent({ placementKey: 'shorts_feed_rewarded_card', adType: 'REWARDED', eventType: 'LOADED', screen: 'SHORTS', sessionId });
-      rewarded.show();
+    const cfg = {
+      placementKey: 'shorts_feed_rewarded_card',
+      adType: 'REWARDED' as const,
+      sessionId,
+      adCardId,
+      coins: rewardedCoins,
+      repreload: preloadRewardedVideoAd,
     };
-
-    const unsubscribeLoaded = rewarded.addAdEventListener(RewardedAdEventType.LOADED, showAd);
-
-    const unsubscribeEarned = rewarded.addAdEventListener(RewardedAdEventType.EARNED_REWARD, async () => {
-      if (!adAbortedRef.current) {
-        try {
-          // SSV handles DB. Optimistic UI update.
-          updateBalance(rewardedCoins);
-          incrementAdCount();
-          trackEvent('ADS_WATCHED_SHORTS', 1);
-          trackEvent('AD_WATCHED', 1);
-          setCoinRain({ visible: true, amount: rewardedCoins });
-          triggerHaptic('success', 'haptics_ad_reward');
-          reportAdEvent({ placementKey: 'shorts_feed_rewarded_card', adType: 'REWARDED', eventType: 'EARNED_REWARD', screen: 'SHORTS', sessionId });
-        } catch {
-          // Silently fail — never show backend error details to users
-        }
-      } else {
-        triggerHaptic('error');
-        Alert.alert('Reward cancelled', 'Watch the full video without switching apps to earn VIB.');
-      }
-    });
-
-    const unsubscribeClosed = rewarded.addAdEventListener(AdEventType.CLOSED, () => {
-      reportAdEventWithPenaltyCheck({ placementKey: 'shorts_feed_rewarded_card', adType: 'REWARDED', eventType: 'DISMISSED', screen: 'SHORTS', sessionId });
-      setAdPlaying(false);
-      triggerPostAdLockout();
-      unsubscribeLoaded();
-      unsubscribeEarned();
-      unsubscribeClosed();
-      setLoadingAdId(null);
-      setShatteringAdId(adCardId);
-      // Pre-load next ad immediately after close
-      preloadRewardedAd();
-    });
-
-    if (wasPreloaded) {
-      showAd();
+    if (preloadedAd) {
+      runShortsAd(preloadedAd, true, cfg);
     } else {
-      rewarded.load();
+      buildRewardedAd('rewarded', adUnitVideo, 'REWARDED', deviceId).then((ad) => (ad ? runShortsAd(ad, false, cfg) : failNoAd(cfg)));
     }
   };
 
@@ -500,7 +540,17 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
         const outgoingItem = items[prevActiveRef.current];
         if (outgoingItem) {
           itemHandlesRef.current.get(outgoingItem.id)?.pauseAndMute();
+
+          // Report measured dwell time for the short we're leaving. The
+          // server clamps and rate-limits this per video (see
+          // shortsController.reportWatchTime); it's the validated counterpart
+          // to the trackEvent counter below, which the client can inflate.
+          if (outgoingItem.type === 'NORMAL') {
+            const watchSeconds = (Date.now() - activeSinceRef.current) / 1000;
+            void reportShortWatch(outgoingItem.id, watchSeconds);
+          }
         }
+        activeSinceRef.current = Date.now();
         triggerHaptic('selection', 'haptics_navigation');
         trackEvent('SHORTS_WATCHED', 1);
         prevActiveRef.current = index;
@@ -518,14 +568,52 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
   }, [items.length, cursor, fetchingMore]);
 
   // Handle interstitial triggers safely only on scroll end
+  // Rewarded-interstitial intro. AdMob requires an intro screen that states
+  // the reward and lets the user opt out *before* a rewarded interstitial
+  // starts; this card used to launch the ad automatically 300ms after the
+  // scroll settled. Now: a REWARD_INTRO_SECONDS countdown with a Skip button,
+  // and the ad starts only if the user is still on the card when it ends.
+  const REWARD_INTRO_SECONDS = 5;
+  const [introFor, setIntroFor] = useState<string | null>(null);
+  const [introSeconds, setIntroSeconds] = useState(0);
+
+  // Latest handlers for renderItem/timers, which would otherwise capture the
+  // closures (deviceId, unit ids) from whenever they were created.
+  const interstitialTriggerRef = useRef(handleInterstitialTrigger);
+  interstitialTriggerRef.current = handleInterstitialTrigger;
+  const videoOptInTriggerRef = useRef(handleVideoOptInTrigger);
+  videoOptInTriggerRef.current = handleVideoOptInTrigger;
+
   const onMomentumScrollEnd = useCallback(() => {
     isScrollingRef.current = false;
     const activeItem = items[activeIndex];
-    if (activeItem?.type === 'REWARDED_INTERSTITIAL_TRIGGER') {
-      // Small timeout to allow UI to settle before ad popup
-      setTimeout(() => handleInterstitialTrigger(activeItem.id), 300);
+    if (activeItem?.type === 'REWARDED_INTERSTITIAL_TRIGGER' && introFor !== activeItem.id) {
+      setIntroFor(activeItem.id);
+      setIntroSeconds(REWARD_INTRO_SECONDS);
     }
-  }, [activeIndex, items]);
+  }, [activeIndex, items, introFor]);
+
+  // Leaving the card cancels the intro.
+  useEffect(() => {
+    if (introFor && items[activeIndex]?.id !== introFor) setIntroFor(null);
+  }, [activeIndex, items, introFor]);
+
+  useEffect(() => {
+    if (!introFor) return;
+    if (introSeconds > 0) {
+      const t = setTimeout(() => setIntroSeconds((n) => n - 1), 1000);
+      return () => clearTimeout(t);
+    }
+    const id = introFor;
+    setIntroFor(null);
+    if (items[activeIndex]?.id === id) interstitialTriggerRef.current(id);
+    return undefined;
+  }, [introFor, introSeconds, activeIndex, items]);
+
+  const skipRewardIntro = useCallback((adCardId: string) => {
+    setIntroFor(null);
+    setShatteringAdId(adCardId);
+  }, []);
 
   const viewabilityConfig = useMemo(() => ({ itemVisiblePercentThreshold: 60 }), []);
   const getItemLayout = useCallback((_: unknown, index: number) => ({
@@ -547,7 +635,8 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
     // benefit grows. 1 behind + 2 ahead is the practical ceiling: enough
     // lead time to matter, without overloading the JS thread.
     const distance = index - activeIndex;
-    const isPreload = isFocused && !isActive && distance >= -1 && distance <= 2;
+    const isPreload = isFocused && !isActive && distance >= -1 && distance <= 2
+      && (!LOW_MEMORY_DEVICE || distance === 1);
     // Only the immediate next video (distance 1) is left muted+PLAYING to
     // actively buffer; distance 2 sits mounted-but-paused at the start —
     // ready to take over as "immediate next" without a cold mount once
@@ -591,12 +680,29 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
             playerHeight={feedHeight}
             playerWidth={windowWidth}
           />
+          {item.type === 'REWARDED_INTERSTITIAL_TRIGGER' && isActive && introFor === item.id && (
+            <View style={[StyleSheet.absoluteFill, styles.introOverlay]} pointerEvents="box-none">
+              <Text style={styles.introTitle}>Reward break</Text>
+              <Text style={styles.introBody}>
+                Watch a short ad to earn {useConfigStore.getState().adRewardRules['REWARDED_INTERSTITIAL']?.coinsAwarded ?? 50} VIB
+              </Text>
+              <Text style={styles.introCountdown}>Starts in {introSeconds}s</Text>
+              <Pressable
+                style={({ pressed }) => [styles.introSkip, pressed && { opacity: 0.7 }]}
+                onPress={() => skipRewardIntro(item.id)}
+                accessibilityRole="button"
+                accessibilityLabel="Skip reward ad"
+              >
+                <Text style={styles.introSkipText}>Skip</Text>
+              </Pressable>
+            </View>
+          )}
           {item.type === 'REWARDED_VIDEO_CARD' && isActive && (
             <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 120 }]} pointerEvents="box-none">
               <Animated.View style={{ transform: [{ scale: optInScale }] }}>
                 <Pressable
                   style={[styles.optInButton, (uiLocked || loadingAdId === item.id) && { opacity: 0.5, backgroundColor: '#333' }]}
-                  onPress={() => handleVideoOptInTrigger(item.id)}
+                  onPress={() => videoOptInTriggerRef.current(item.id)}
                   onPressIn={onOptInPressIn}
                   onPressOut={onOptInPressOut}
                   disabled={uiLocked || isAdPlaying || loadingAdId === item.id}
@@ -616,7 +722,7 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
         </View>
       </ShatterWrapper>
     );
-  }, [activeIndex, feedHeight, uiLocked, isAdPlaying, isFocused]);
+  }, [activeIndex, feedHeight, uiLocked, isAdPlaying, isFocused, loadingAdId, shatteringAdId, introFor, introSeconds, skipRewardIntro]);
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
@@ -639,7 +745,7 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
             data={items}
             renderItem={renderItem}
             keyExtractor={(item) => item.id}
-            extraData={`${activeIndex}_${uiLocked}_${items[activeIndex]?.type}_${isFocused}`}
+            extraData={`${activeIndex}_${uiLocked}_${items[activeIndex]?.type}_${isFocused}_${isAdPlaying}_${loadingAdId}_${shatteringAdId}_${introFor}_${introSeconds}`}
             scrollEnabled={items[activeIndex]?.type !== 'REWARDED_INTERSTITIAL_TRIGGER'}
             pagingEnabled
             showsVerticalScrollIndicator={false}
@@ -680,5 +786,11 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFD700', paddingVertical: 16, paddingHorizontal: 40, borderRadius: 28,
     shadowColor: '#FFD700', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.3, shadowRadius: 8, elevation: 8,
   },
-  optInText: { color: '#000', fontSize: 18, fontWeight: 'bold' }
+  optInText: { color: '#000', fontSize: 18, fontWeight: 'bold' },
+  introOverlay: { alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.85)', padding: 32 },
+  introTitle: { color: '#FFF', fontSize: 26, fontWeight: 'bold', marginBottom: 12 },
+  introBody: { color: '#FFD700', fontSize: 18, textAlign: 'center', marginBottom: 20 },
+  introCountdown: { color: 'rgba(255,255,255,0.7)', fontSize: 15, marginBottom: 28 },
+  introSkip: { paddingVertical: 12, paddingHorizontal: 36, borderRadius: 24, borderWidth: 1, borderColor: 'rgba(255,255,255,0.5)' },
+  introSkipText: { color: '#FFF', fontSize: 16, fontWeight: '600' },
 });

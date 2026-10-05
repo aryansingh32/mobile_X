@@ -3,6 +3,7 @@ import { Prisma } from '@prisma/client';
 import crypto from 'crypto';
 import prisma from '../config/db';
 import { addLedgerEntry, getBalance } from '../services/ledgerService';
+import { payReferralCommission } from '../services/referralService';
 import { AuthRequest } from '../middlewares/authMiddleware';
 import requestIp from 'request-ip';
 import { sendServerError, sendControllerError } from '../utils/errorResponse';
@@ -43,25 +44,58 @@ export const getCatalog = async (req: AuthRequest, res: Response) => {
   }
 };
 
+const UPI_PATTERN = /^[A-Za-z0-9._-]{2,64}@[A-Za-z][A-Za-z0-9.-]{1,63}$/;
+const PHONE_PATTERN = /^\+?[0-9]{10,15}$/;
+
+const badRequest = (message: string) => Object.assign(new Error(message), { statusCode: 400 });
+
+// Serializable transactions abort with P2034 when they conflict; that is a
+// "try again", not a server error, so a double-tap or contention shouldn't
+// surface as a 500.
+const withSerializableRetry = async <T>(run: () => Promise<T>, attempts = 3): Promise<T> => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await run();
+    } catch (error: any) {
+      if (error?.code === 'P2034' && attempt < attempts) {
+        await new Promise((resolve) => setTimeout(resolve, 50 * attempt + Math.random() * 50));
+        continue;
+      }
+      throw error;
+    }
+  }
+};
+
 export const requestWithdrawal = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const userId = req.user.id;
-    const { catalogItemId, destinationId, size, color, deliveryAddress, mobileNumber, requestId } = req.body;
+    const { catalogItemId: rawCatalogItemId, destinationId, size, color, deliveryAddress, mobileNumber, requestId } = req.body;
+    const catalogItemId = Number(rawCatalogItemId);
 
-    if (!catalogItemId) {
+    if (!Number.isInteger(catalogItemId) || catalogItemId <= 0) {
       res.status(400).json({ error: 'catalogItemId is required' });
       return;
     }
+
+    // Admin kill switch (Feature Flags → cash_withdrawal_enabled). It was seeded
+    // and shown as "Emergency disable for UPI/cash redemption" but nothing
+    // read it, so flipping it in an incident did nothing.
+    const cashFlag = await prisma.featureFlag.findUnique({ where: { key: 'cash_withdrawal_enabled' } });
+    const cashRedemptionsEnabled = cashFlag ? cashFlag.enabled : true;
 
     // Get min withdrawal from config
     const minConfig = await prisma.appConfig.findUnique({ where: { key: 'min_withdrawal_coins' } });
     const minCoins = minConfig ? parseInt(minConfig.value) : 500;
 
     const clientIp = requestIp.getClientIp(req) || 'unknown';
-    const withdrawal = await prisma.$transaction(async (tx) => {
+    const withdrawal = await withSerializableRetry(() => prisma.$transaction(async (tx) => {
       const item = await tx.catalogItem.findUnique({ where: { id: catalogItemId } });
       if (!item || !item.active) {
         throw Object.assign(new Error('Catalog item not found or inactive'), { statusCode: 404 });
+      }
+
+      if (!cashRedemptionsEnabled && (item.type === 'UPI' || item.type === 'CUSTOM')) {
+        throw Object.assign(new Error('Cash redemptions are temporarily paused. Gift cards are still available.'), { statusCode: 503 });
       }
 
       if (item.stock !== -1 && item.stock <= 0) {
@@ -86,10 +120,19 @@ export const requestWithdrawal = async (req: AuthRequest, res: Response): Promis
       if (item.type !== 'VOUCHER' && item.type !== 'PHYSICAL' && !cleanDestinationId) {
         throw Object.assign(new Error('destinationId is required for this reward'), { statusCode: 400 });
       }
+      if (item.type === 'UPI' && !UPI_PATTERN.test(cleanDestinationId)) {
+        throw badRequest('Enter a valid UPI ID (for example name@bank)');
+      }
 
       if (item.type === 'PHYSICAL') {
         if (!deliveryAddress || !mobileNumber) {
           throw Object.assign(new Error('Delivery address and mobile number are required for physical items'), { statusCode: 400 });
+        }
+        const address = String(deliveryAddress).trim();
+        if (address.length < 10 || address.length > 500) throw badRequest('Delivery address must be 10-500 characters');
+        if (!PHONE_PATTERN.test(String(mobileNumber).trim())) throw badRequest('Enter a valid mobile number');
+        if ((size && String(size).length > 30) || (color && String(color).length > 30)) {
+          throw badRequest('Size and color are too long');
         }
       }
 
@@ -155,35 +198,8 @@ export const requestWithdrawal = async (req: AuthRequest, res: Response): Promis
       // idempotency key) at the moment a PENDING withdrawal is approved — paying
       // it here too would both double-pay on approval (idempotency-key
       // collision) and leak it forever on rejection.
-      const referral = availableCode ? await tx.referral.findFirst({
-        where: { referredId: userId }
-      }) : null;
-      if (referral) {
-        // Fetch percentages from admin config, default to 10, 15, 20
-        const t1Conf = await tx.appConfig.findUnique({ where: { key: 'referral_percent_tier_1' } });
-        const t2Conf = await tx.appConfig.findUnique({ where: { key: 'referral_percent_tier_2' } });
-        const t3Conf = await tx.appConfig.findUnique({ where: { key: 'referral_percent_tier_3' } });
-        
-        const tierPercentages: Record<number, number> = { 
-          1: t1Conf ? parseInt(t1Conf.value)/100 : 0.10, 
-          2: t2Conf ? parseInt(t2Conf.value)/100 : 0.15, 
-          3: t3Conf ? parseInt(t3Conf.value)/100 : 0.20 
-        };
-        
-        const percentage = tierPercentages[referral.tier] ?? (t1Conf ? parseInt(t1Conf.value)/100 : 0.10);
-        const referrerBonus = Math.floor(item.coinCost * percentage);
-        
-        if (referrerBonus > 0) {
-          await addLedgerEntry(
-            referral.referrerId,
-            referrerBonus,
-            `REFERRAL_TIER_${referral.tier}_BONUS`,
-            'system',
-            `withdrawal:${withdrawal.id}`,
-            undefined,
-            tx
-          );
-        }
+      if (availableCode) {
+        await payReferralCommission(tx, withdrawal.id, userId, item.coinCost);
       }
 
       if (item.stock !== -1) {
@@ -199,7 +215,7 @@ export const requestWithdrawal = async (req: AuthRequest, res: Response): Promis
       return { withdrawal, issuedCode };
     }, {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
-    });
+    }));
 
     res.json({
       message: withdrawal.issuedCode ? 'Voucher code issued' : 'Withdrawal request submitted',
@@ -225,7 +241,7 @@ export const getHistory = async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user.id;
     const cursor = req.query.cursor ? parseInt(req.query.cursor as string) : undefined;
-    const limit = parseInt(req.query.limit as string) || 20;
+    const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 20, 1), 100);
 
     const entries = await prisma.coinLedger.findMany({
       where: { userId },
@@ -281,7 +297,7 @@ export const getMyWithdrawals = async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user.id;
     const cursor = req.query.cursor ? parseInt(req.query.cursor as string) : undefined;
-    const limit = parseInt(req.query.limit as string) || 20;
+    const limit = Math.min(Math.max(parseInt(req.query.limit as string) || 20, 1), 100);
 
     const withdrawals = await prisma.withdrawal.findMany({
       where: { userId },

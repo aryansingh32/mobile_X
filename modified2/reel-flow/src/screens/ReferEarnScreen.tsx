@@ -1,24 +1,31 @@
 import { useShallow } from 'zustand/react/shallow';
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, ScrollView, StyleSheet, Text, View, Share } from 'react-native';
+import { Animated, ScrollView, StyleSheet, Text, TextInput, View, Share } from 'react-native';
 import { Pressable } from 'react-native';
 import { Copy, Gift, Users } from 'lucide-react-native';
 import * as Clipboard from 'expo-clipboard';
-import { getReferralStats } from '../api/referral';
+import { applyReferralCode, getReferralStats } from '../api/referral';
 import { useAppStore } from '../store/useAppStore';
 import { COLORS, MOTION, RADIUS, SPACING, TYPOGRAPHY } from '../constants/theme';
 import ScreenHeader from '../components/ui/ScreenHeader';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppButton from '../components/ui/AppButton';
 import { useToast } from '../components/ui/Toast';
 
+// Must describe what the backend actually does: the referrer earns a
+// percentage (admin-configured referral_percent_tier_*) of the coin cost of
+// rewards their friend redeems. The friend gets no bonus and tiers are not
+// auto-promoted, so the old "You both earn" / "unlock Tier 2" copy promised
+// things that never happen.
 const STEPS = [
   'Share your referral code with a friend',
-  'Friend signs up using your code',
-  'Friend completes their first missions',
-  'You both earn VIB',
+  'Your friend enters it in Refer & Earn within 7 days of joining',
+  'Your friend earns VIB and redeems rewards',
+  'You earn a commission on every reward they redeem',
 ];
 
 export const ReferEarnScreen = ({ onBack }: { onBack: () => void }) => {
+  const insets = useSafeAreaInsets();
   const { user } = useAppStore(useShallow(s => ({ user: s.user })));
   const { showToast } = useToast();
   const [stats, setStats] = useState<any>(null);
@@ -52,9 +59,35 @@ export const ReferEarnScreen = ({ onBack }: { onBack: () => void }) => {
     }
   };
 
+  const [friendCode, setFriendCode] = useState('');
+  const [applying, setApplying] = useState(false);
+  const [codeApplied, setCodeApplied] = useState(false);
+
+  // There was previously no way to enter a code at all: AuthScreen only read
+  // a pendingReferralCode that nothing ever wrote, and the app registers no
+  // deep link, so the referral program could never attach a single user.
+  const applyFriendCode = async () => {
+    if (!friendCode || applying) return;
+    setApplying(true);
+    try {
+      await applyReferralCode(friendCode);
+      if (!mountedRef.current) return;
+      setCodeApplied(true);
+      showToast('Referral code applied', 'success');
+    } catch (err: any) {
+      const message = err?.response?.data?.error || 'Could not apply this code. Please try again.';
+      if (mountedRef.current) {
+        if (/already applied/i.test(message)) setCodeApplied(true);
+        showToast(message, 'error');
+      }
+    } finally {
+      if (mountedRef.current) setApplying(false);
+    }
+  };
+
   const shareNow = async () => {
     try {
-      await Share.share({ message: `Join me and earn real rewards \u2014 use my code ${code} when you sign up!` });
+      await Share.share({ message: `Join me on ReelFlow \u2014 enter my code ${code} in Refer & Earn after you sign up!` });
     } catch {
       // Share sheet dismissed; nothing to do.
     }
@@ -63,7 +96,7 @@ export const ReferEarnScreen = ({ onBack }: { onBack: () => void }) => {
   return (
     <View style={styles.root}>
       <ScreenHeader title="Refer & Earn" onBack={onBack} />
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + SPACING.lg }]} showsVerticalScrollIndicator={false}>
         <View style={styles.heroCard}>
           <Users size={28} color={COLORS.yellow} />
           <Text style={styles.heroTitle}>Invite Your Friends</Text>
@@ -107,14 +140,31 @@ export const ReferEarnScreen = ({ onBack }: { onBack: () => void }) => {
           </Pressable>
         ) : null}
 
-        {stats ? (
-          <View style={styles.tierCard}>
-            <Text style={styles.tierTitle}>Tier {stats.tier || 1} Status</Text>
-            <Text style={styles.tierDesc}>
-              {(stats.tier || 1) === 1
-                ? 'Earn 500 VIB from referrals to unlock Tier 2 (15% commission)'
-                : 'Keep referring to earn more!'}
-            </Text>
+        {!codeApplied ? (
+          <View style={styles.codeCard}>
+            <Text style={styles.codeLabel}>Have a friend's code?</Text>
+            <View style={styles.codeRow}>
+              <TextInput
+                style={styles.applyInput}
+                value={friendCode}
+                onChangeText={(t) => setFriendCode(t.toUpperCase().replace(/\s/g, ''))}
+                placeholder="Enter code"
+                placeholderTextColor={COLORS.white_55}
+                autoCapitalize="characters"
+                autoCorrect={false}
+                maxLength={20}
+                accessibilityLabel="Friend's referral code"
+              />
+              <Pressable
+                style={[styles.copyButton, (!friendCode || applying) && { opacity: 0.5 }]}
+                onPress={applyFriendCode}
+                disabled={!friendCode || applying}
+                accessibilityRole="button"
+                accessibilityLabel="Apply referral code"
+              >
+                <Text style={styles.copyButtonText}>{applying ? 'Applying…' : 'Apply'}</Text>
+              </Pressable>
+            </View>
           </View>
         ) : null}
 
@@ -162,6 +212,17 @@ const styles = StyleSheet.create({
   codeLabel: { ...TYPOGRAPHY.caption, color: COLORS.white_55, marginBottom: SPACING.sm },
   codeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   codeText: { ...TYPOGRAPHY.h1, color: COLORS.white, letterSpacing: 2 },
+  applyInput: {
+    flex: 1,
+    marginRight: SPACING.sm,
+    backgroundColor: COLORS.bg_input,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    color: COLORS.white,
+    fontSize: 16,
+    letterSpacing: 1,
+  },
   copyButton: {
     flexDirection: 'row',
     alignItems: 'center',

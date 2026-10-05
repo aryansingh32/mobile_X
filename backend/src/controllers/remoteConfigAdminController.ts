@@ -134,7 +134,7 @@ export const updateAdPlacement = async (req: AuthRequest, res: Response): Promis
         ...(enabled !== undefined && { enabled }),
         ...(intervalMin !== undefined && { intervalMin }),
         ...(intervalMax !== undefined && { intervalMax }),
-        ...(cooldownSeconds !== undefined && { cooldownSeconds }),
+        ...(cooldownSeconds !== undefined && { cooldownSeconds: Number(cooldownSeconds) }),
         ...(maxPerSession !== undefined && { maxPerSession }),
         ...(skipFirstNActions !== undefined && { skipFirstNActions }),
         ...(titleKey !== undefined && { titleKey }),
@@ -200,9 +200,9 @@ export const updateAdRewardRule = async (req: AuthRequest, res: Response): Promi
     const rule = await prisma.adRewardRule.update({
       where: { adType },
       data: {
-        ...(coinsAwarded !== undefined && { coinsAwarded }),
-        ...(dailyCapForType !== undefined && { dailyCapForType }),
-        ...(cooldownSeconds !== undefined && { cooldownSeconds }),
+        ...(coinsAwarded !== undefined && { coinsAwarded: Number(coinsAwarded) }),
+        ...(dailyCapForType !== undefined && { dailyCapForType: Number(dailyCapForType) }),
+        ...(cooldownSeconds !== undefined && { cooldownSeconds: Number(cooldownSeconds) }),
         ...(enabled !== undefined && { enabled }),
         ...(requiresFullWatch !== undefined && { requiresFullWatch }),
         updatedBy: req.user.id,
@@ -251,9 +251,9 @@ export const updateDailyCapPolicy = async (req: AuthRequest, res: Response): Pro
     const policy = await prisma.dailyCapPolicy.update({
       where: { tier },
       data: {
-        ...(maxAdsPerDay !== undefined && { maxAdsPerDay }),
-        ...(maxCoinsPerDay !== undefined && { maxCoinsPerDay }),
-        ...(minCooldownSeconds !== undefined && { minCooldownSeconds }),
+        ...(maxAdsPerDay !== undefined && { maxAdsPerDay: Number(maxAdsPerDay) }),
+        ...(maxCoinsPerDay !== undefined && { maxCoinsPerDay: Number(maxCoinsPerDay) }),
+        ...(minCooldownSeconds !== undefined && { minCooldownSeconds: Number(minCooldownSeconds) }),
       },
     });
 

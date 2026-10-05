@@ -29,7 +29,10 @@ const ADMOB_CONFIG_KEYS = [
   'admob_android_news_banner_ad_unit_id',
 ] as const;
 
-const AD_UNIT_KEY_LOOKUP: Record<string, string> = {
+// Exported so rewardsController can invert it: AdMob's SSV callback includes
+// a signed `ad_unit` param, which is the only server-trustworthy statement of
+// which ad actually served. See resolveAdTypeFromAdUnit there.
+export const AD_UNIT_KEY_LOOKUP: Record<string, string> = {
   APP_OPEN: 'admob_android_app_open_ad_unit_id',
   REWARDED: 'admob_android_rewarded_card_ad_unit_id',
   // REWARDED_DISCOVER uses its own dedicated unit for better fill rate tracking
@@ -45,6 +48,50 @@ const AD_UNIT_KEY_LOOKUP: Record<string, string> = {
   NATIVE_DISCOVER: 'admob_android_native_ad_unit_id',
   NEWS_BANNER: 'admob_android_news_banner_ad_unit_id',
   BANNER_ARTICLE: 'admob_android_news_banner_ad_unit_id',
+};
+
+/**
+ * GET /api/marquee — scrolling social-proof chips on the auth and home
+ * screens.
+ *
+ * The client (reel-flow/src/api/marquee.ts) has always called this endpoint,
+ * but it was never implemented: every request 404'd, the client swallowed the
+ * error and silently fell back to a hardcoded list baked into
+ * AutoMarquee.tsx. So the "managed via the admin panel" comment there was
+ * aspirational, and the copy could only be changed by shipping a new build.
+ *
+ * Backed by ContentString rather than a new table so it inherits the existing
+ * admin CRUD (Content Strings page → PUT /api/admin/content-strings/:key) and
+ * the locale/variant support that comes with it. Keys are `marquee.row1.*` and
+ * `marquee.row2.*`; the client splits whatever it gets in half, so ordering by
+ * key is what controls which row a chip lands in.
+ *
+ * Returning an empty list is a valid response — the client keeps its bundled
+ * defaults, which is the right behaviour before anyone has seeded any strings.
+ */
+export const getMarqueeItems = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const locale = typeof req.query.locale === 'string' ? req.query.locale : 'en';
+
+    let strings = await prisma.contentString.findMany({
+      where: { key: { startsWith: 'marquee.' }, locale, variant: null },
+      orderBy: { key: 'asc' },
+      select: { key: true, value: true },
+    });
+
+    // Fall back to English rather than showing nothing for an unseeded locale.
+    if (strings.length === 0 && locale !== 'en') {
+      strings = await prisma.contentString.findMany({
+        where: { key: { startsWith: 'marquee.' }, locale: 'en', variant: null },
+        orderBy: { key: 'asc' },
+        select: { key: true, value: true },
+      });
+    }
+
+    res.json({ items: strings.map((s) => ({ id: s.key, text: s.value })) });
+  } catch (error: any) {
+    sendServerError(res, error);
+  }
 };
 
 export const getPublicConfig = async (_req: Request, res: Response): Promise<void> => {
@@ -98,6 +145,26 @@ export const updateConfig = async (req: AuthRequest, res: Response): Promise<voi
     // existing stored value as an implicit type oracle: if a key already holds
     // a number, refuse to overwrite it with something that no longer parses as
     // one — callers throughout the codebase do direct arithmetic on these.
+    // Coin amounts flow straight into addLedgerEntry, where a negative value is
+    // a debit — e.g. streak_bonus_7 = -100 would take coins from users.
+    const isCoinAmount = /(_coins|^streak_bonus_\d+)$/.test(key) || key === 'xp_per_coin_ratio';
+    const isPercent = key.startsWith('referral_percent');
+    if (isCoinAmount || isPercent || key === 'coin_to_inr_rate') {
+      const n = Number(value);
+      if (!Number.isFinite(n) || n < 0) {
+        res.status(400).json({ error: `"${key}" must be a non-negative number` });
+        return;
+      }
+      if (isCoinAmount && !Number.isInteger(n)) {
+        res.status(400).json({ error: `"${key}" must be a whole number of coins` });
+        return;
+      }
+      if (isPercent && n > 100) {
+        res.status(400).json({ error: `"${key}" is a percentage and cannot exceed 100` });
+        return;
+      }
+    }
+
     const existing = await prisma.appConfig.findUnique({ where: { key } });
     if (existing && existing.value.trim().length > 0 && Number.isFinite(Number(existing.value))) {
       if (!Number.isFinite(Number(value))) {
@@ -514,10 +581,15 @@ export const addCatalogCodes = async (req: Request, res: Response): Promise<void
       skipDuplicates: true,
     });
 
-    await prisma.catalogItem.update({
-      where: { id: catalogItemId },
-      data: { stock: { increment: created.count } },
-    }).catch(() => undefined);
+    // stock -1 means "unlimited"; incrementing it left a code-backed item with
+    // stock = codes - 1, so the last code could never be redeemed.
+    const current = await prisma.catalogItem.findUnique({ where: { id: catalogItemId }, select: { stock: true } });
+    if (current) {
+      await prisma.catalogItem.update({
+        where: { id: catalogItemId },
+        data: current.stock < 0 ? { stock: created.count } : { stock: { increment: created.count } },
+      });
+    }
 
     res.status(201).json({ data: { added: created.count, skipped: normalized.length - created.count } });
   } catch (error: any) {
@@ -540,8 +612,21 @@ export const updateCatalogCode = async (req: Request, res: Response): Promise<vo
     if (req.body.serialNumber !== undefined) data.serialNumber = req.body.serialNumber ? String(req.body.serialNumber).trim().slice(0, 120) : null;
     if (req.body.note !== undefined) data.note = req.body.note ? String(req.body.note).trim().slice(0, 300) : null;
 
+    // An ISSUED code belongs to a user's redemption; flipping it back to
+    // AVAILABLE (or editing its value) would hand the same voucher to a
+    // second user.
+    const existing = await prisma.catalogCode.findUnique({ where: { id: intParam(req.params.codeId) } });
+    if (!existing) {
+      res.status(404).json({ error: 'Catalog code not found' });
+      return;
+    }
+    if (existing.status === 'ISSUED' && (data.status !== undefined || data.code !== undefined)) {
+      res.status(409).json({ error: 'Issued codes cannot be re-activated or changed' });
+      return;
+    }
+
     const code = await prisma.catalogCode.update({
-      where: { id: intParam(req.params.codeId) },
+      where: { id: existing.id },
       data,
     });
     res.json({ data: code });
@@ -570,7 +655,14 @@ export const deleteCatalogCode = async (req: Request, res: Response): Promise<vo
 
 export const deleteCatalogItem = async (req: Request, res: Response): Promise<void> => {
   try {
-    await prisma.catalogItem.delete({ where: { id: intParam(req.params.id) } });
+    const id = intParam(req.params.id);
+    const used = await prisma.withdrawal.count({ where: { catalogItemId: id } });
+    if (used > 0) {
+      res.status(409).json({ error: 'This item has redemptions — deactivate it instead of deleting' });
+      return;
+    }
+    await prisma.catalogCode.deleteMany({ where: { catalogItemId: id, status: { not: 'ISSUED' } } });
+    await prisma.catalogItem.delete({ where: { id } });
     res.json({ message: 'Catalog item deleted' });
   } catch (error: any) {
     sendServerError(res, error);
@@ -1023,16 +1115,16 @@ export const reportAdEvent = async (req: AuthRequest, res: Response): Promise<vo
 // ─────────────────────────────────────────────────────────
 
 export const bumpConfigVersion = async (): Promise<number> => {
-  await prisma.appConfig.upsert({
-    where: { key: 'config_version' },
-    update: {},
-    create: { key: 'config_version', value: '1' },
-  });
-  const current = await prisma.appConfig.findUnique({ where: { key: 'config_version' } });
-  const newVersion = (parseInt(current?.value || '0') || 0) + 1;
-  await prisma.appConfig.update({
-    where: { key: 'config_version' },
-    data: { value: String(newVersion) },
-  });
-  return newVersion;
+  // Single atomic statement. The previous upsert + read + write sequence let
+  // two concurrent admin edits compute the same "next" version, and a client
+  // that already holds that number skips the update.
+  const rows = await prisma.$queryRaw<{ value: string }[]>`
+    INSERT INTO "AppConfig" ("key", "value", "updatedAt")
+    VALUES ('config_version', '2', NOW())
+    ON CONFLICT ("key") DO UPDATE
+      SET "value" = (CASE WHEN "AppConfig"."value" ~ '^[0-9]+$' THEN "AppConfig"."value"::bigint ELSE 1 END + 1)::text,
+          "updatedAt" = NOW()
+    RETURNING "value"
+  `;
+  return Number(rows[0]?.value) || 2;
 };

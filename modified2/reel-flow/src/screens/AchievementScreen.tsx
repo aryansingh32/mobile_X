@@ -3,7 +3,9 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Award, Film, Gamepad2, Star, Users as UsersIcon } from 'lucide-react-native';
 import { COLORS, RADIUS, SPACING, TYPOGRAPHY } from '../constants/theme';
 import ScreenHeader from '../components/ui/ScreenHeader';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AnimatedProgressBar from '../components/ui/AnimatedProgressBar';
+import { FadeInItem } from '../components/ui/FadeInItem';
 
 /**
  * UI SHELL — mock milestone data below. Real thresholds/progress should come
@@ -20,16 +22,17 @@ const MOCK_ACHIEVEMENTS = [
 ];
 
 export const AchievementScreen = ({ onBack }: { onBack: () => void }) => {
+  const insets = useSafeAreaInsets();
   return (
     <View style={styles.root}>
       <ScreenHeader title="Achievement" kicker="Milestones" onBack={onBack} />
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + SPACING.lg }]} showsVerticalScrollIndicator={false}>
         <Text style={styles.intro}>Complete tasks and unlock achievements.</Text>
-        {MOCK_ACHIEVEMENTS.map((achievement) => {
+        {MOCK_ACHIEVEMENTS.map((achievement, index) => {
           const Icon = achievement.icon;
           const complete = achievement.current >= achievement.target;
           return (
-            <View key={achievement.id} style={styles.card}>
+            <FadeInItem key={achievement.id} index={index} style={styles.card}>
               <View style={[styles.iconCircle, complete && styles.iconCircleComplete]}>
                 <Icon size={20} color={complete ? '#111111' : COLORS.white_80} />
               </View>
@@ -41,7 +44,7 @@ export const AchievementScreen = ({ onBack }: { onBack: () => void }) => {
                 <AnimatedProgressBar progress={achievement.current / achievement.target} height={6} />
                 <Text style={styles.progressLabel}>{achievement.current}/{achievement.target}</Text>
               </View>
-            </View>
+            </FadeInItem>
           );
         })}
         <View style={{ height: 40 }} />

@@ -3,6 +3,7 @@ import prisma from '../config/db';
 import { AuthRequest } from '../middlewares/authMiddleware';
 import { v4 as uuidv4 } from 'uuid';
 import { sendServerError } from '../utils/errorResponse';
+import { recordServerMetric } from '../services/missionService';
 
 function generateReferralCode(): string {
   return 'RF' + uuidv4().replace(/-/g, '').substring(0, 8).toUpperCase();
@@ -80,9 +81,9 @@ export const getReferralStats = async (req: AuthRequest, res: Response) => {
 export const applyReferral = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
     const userId = req.user.id;
-    const { code } = req.body;
+    const code = typeof req.body?.code === 'string' ? req.body.code.trim().toUpperCase() : '';
 
-    if (!code) {
+    if (!code || code.length > 32) {
       res.status(400).json({ error: 'Referral code is required' });
       return;
     }
@@ -109,6 +110,28 @@ export const applyReferral = async (req: AuthRequest, res: Response): Promise<vo
       res.status(400).json({ error: 'Cannot use your own referral code' });
       return;
     }
+    if (referrer.banned) {
+      res.status(404).json({ error: 'Invalid referral code' });
+      return;
+    }
+
+    // A referral is for new sign-ups. Without a window an established account
+    // could attach itself to any code at any time, and two accounts could
+    // refer each other — each then earning commission on the other's payouts.
+    const applyWindowDays = Number(process.env.REFERRAL_APPLY_WINDOW_DAYS || 7);
+    const ageMs = Date.now() - new Date(req.user.createdAt).getTime();
+    if (ageMs > applyWindowDays * 24 * 60 * 60 * 1000) {
+      res.status(400).json({ error: `Referral codes can only be applied within ${applyWindowDays} days of joining` });
+      return;
+    }
+    const reverse = await prisma.referral.findFirst({
+      where: { referrerId: userId, referredId: referrer.id },
+      select: { id: true },
+    });
+    if (reverse) {
+      res.status(400).json({ error: 'You cannot use the code of someone you referred' });
+      return;
+    }
 
     try {
       await prisma.referral.create({
@@ -127,6 +150,8 @@ export const applyReferral = async (req: AuthRequest, res: Response): Promise<vo
       }
       throw error;
     }
+
+    await recordServerMetric(referrer.id, { REFERRALS: 1 });
 
     res.json({ message: 'Referral code applied successfully' });
   } catch (error: any) {

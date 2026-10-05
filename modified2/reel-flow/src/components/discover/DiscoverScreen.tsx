@@ -8,7 +8,10 @@ import { DiscoverCard, CardLayout, ITEM_SIZE, CARD_HEIGHT, ITEM_SPACING } from '
 import { DiscoverDetail } from './DiscoverDetail';
 import { ShimmerCard } from '../ui/Shimmer';
 import { useAppStore } from '../../store/useAppStore';
-import { RewardedAd, RewardedAdEventType, AdEventType, TestIds } from 'react-native-google-mobile-ads';
+import { RewardedAdEventType, AdEventType, TestIds } from 'react-native-google-mobile-ads';
+import { buildRewardedAd, preloadRewardedAd as preloadRewarded, AD_LOAD_TIMEOUT_MS } from '../../utils/rewardedAd';
+import { loadAdWhenReady } from '../../utils/adSdk';
+import { scheduleBalanceResync } from '../../utils/rewardSync';
 import { getCardColor, getRandomAdColor } from '../../hooks/useImageColor';
 import { triggerHaptic } from '../../utils/haptics';
 import CoinRain from '../ui/CoinRain';
@@ -64,20 +67,24 @@ export const DiscoverScreen: React.FC = React.memo(() => {
   const preloadedRewardedReadyRef = useRef(false);
 
   const preloadRewardedAd = () => {
-    if (!adUnitId) return;
+    if (!adUnitId || !deviceId) return;
     preloadedRewardedReadyRef.current = false;
-    const ad = RewardedAd.createForAdRequest(adUnitId, { 
-      requestNonPersonalizedAdsOnly: true,
-      serverSideVerificationOptions: {
-        customData: `${useAppStore.getState().user?.id || 0}:${deviceId || 'null'}:REWARDED_DISCOVER`
-      }
+    preloadRewarded({
+      kind: 'rewarded',
+      unitId: adUnitId,
+      adType: 'REWARDED_DISCOVER',
+      deviceId,
+      onReady: (ad) => {
+        preloadedRewardedRef.current = ad;
+        preloadedRewardedReadyRef.current = true;
+      },
+      onExpire: (ad) => {
+        if (preloadedRewardedRef.current === ad) {
+          preloadedRewardedRef.current = null;
+          preloadedRewardedReadyRef.current = false;
+        }
+      },
     });
-    const unsub = ad.addAdEventListener(RewardedAdEventType.LOADED, () => {
-      preloadedRewardedRef.current = ad;
-      preloadedRewardedReadyRef.current = true;
-      unsub();
-    });
-    ad.load();
   };
 
   // Track watched ad card IDs so we can remove them
@@ -125,7 +132,9 @@ export const DiscoverScreen: React.FC = React.memo(() => {
         if (diffHrs === 0) timeAgo = 'Just now';
 
         const sourceName = item.sourceName || 'News';
-        const imageUrl = item.imageUrl || 'https://via.placeholder.com/400';
+        // No remote placeholder (via.placeholder.com is defunct): an empty URI makes
+        // DiscoverCard render its colored no-image fallback.
+        const imageUrl = item.imageUrl || '';
 
         return {
           id: item.id.toString(),
@@ -145,7 +154,7 @@ export const DiscoverScreen: React.FC = React.memo(() => {
 
       // Explicitly Preload Images into cache so next/previous cards are ready instantly
       fetchedItems.forEach(item => {
-        if (item.imageUri && item.imageUri !== 'https://via.placeholder.com/400') {
+        if (item.imageUri) {
           Image.prefetch(item.imageUri).catch(() => {});
         }
       });
@@ -272,45 +281,62 @@ export const DiscoverScreen: React.FC = React.memo(() => {
       sessionId,
     });
 
-    // Use pre-loaded ad for instant display; fall back to fresh request if not ready
-    const rewarded = preloadedRewardedReadyRef.current && preloadedRewardedRef.current
-      ? preloadedRewardedRef.current
-      : RewardedAd.createForAdRequest(adUnitId, { 
-          requestNonPersonalizedAdsOnly: true,
-          serverSideVerificationOptions: {
-            customData: `${useAppStore.getState().user?.id || 0}:${deviceId || 'null'}:REWARDED_DISCOVER`
-          }
-        });
-
-    const wasPreloaded = preloadedRewardedReadyRef.current;
+    const preloadedAd = preloadedRewardedReadyRef.current ? preloadedRewardedRef.current : null;
     preloadedRewardedRef.current = null;
     preloadedRewardedReadyRef.current = false;
 
-    const showAd = () => {
-      reportAdEvent({
-        placementKey: 'discover_feed_sponsored_card',
-        adType: 'REWARDED_DISCOVER',
-        eventType: 'LOADED',
-        screen: 'DISCOVER',
-        sessionId,
-      });
-      rewarded.show();
-    };
+    const run = (rewarded: any, wasPreloaded: boolean) => {
+      let settled = false;
+      let loadTimer: ReturnType<typeof setTimeout> | null = null;
+      const clearLoadTimer = () => { if (loadTimer) { clearTimeout(loadTimer); loadTimer = null; } };
 
-    const unsubscribeLoaded = rewarded.addAdEventListener(RewardedAdEventType.LOADED, showAd);
+      const showAd = () => {
+        clearLoadTimer();
+        reportAdEvent({
+          placementKey: 'discover_feed_sponsored_card',
+          adType: 'REWARDED_DISCOVER',
+          eventType: 'LOADED',
+          screen: 'DISCOVER',
+          sessionId,
+        });
+        rewarded.show();
+      };
 
-    const unsubscribeEarned = rewarded.addAdEventListener(
-      RewardedAdEventType.EARNED_REWARD,
-      () => {
-        if (!adAbortedRef.current) {
-          // SSV handles backend DB. Optimistic UI update.
+      // A failed/expired/timed-out ad must release the global ad lock and the
+      // card's spinner; without an ERROR path they stayed set forever.
+      const fail = (error?: any) => {
+        if (settled) return;
+        settled = true;
+        clearLoadTimer();
+        reportAdEvent({
+          placementKey: 'discover_feed_sponsored_card',
+          adType: 'REWARDED_DISCOVER',
+          eventType: 'FAILED_TO_LOAD',
+          screen: 'DISCOVER',
+          sessionId,
+          errorCode: error?.message,
+        });
+        setAdPlaying(false);
+        setLoadingAdId(null);
+        currentAdCardId.current = null;
+        unsubscribeLoaded(); unsubscribeEarned(); unsubscribeClosed(); unsubscribeError();
+        triggerHaptic('warning');
+        Alert.alert('Ad unavailable', 'No ad is available right now. Please try again in a moment.');
+        preloadRewardedAd();
+      };
+
+      const unsubscribeLoaded = rewarded.addAdEventListener(RewardedAdEventType.LOADED, showAd);
+
+      const unsubscribeEarned = rewarded.addAdEventListener(
+        RewardedAdEventType.EARNED_REWARD,
+        () => {
+          // SSV credits the coins server-side; this is an optimistic UI update
+          // that scheduleBalanceResync() reconciles with the real balance.
           updateBalance(discoverCoins);
           incrementAdCount();
-          trackEvent('ADS_WATCHED_DISCOVER', 1);
-          trackEvent('AD_WATCHED', 1);
           setCoinRain({ visible: true, amount: discoverCoins });
           triggerHaptic('success', 'haptics_ad_reward');
-          
+
           reportAdEvent({
             placementKey: 'discover_feed_sponsored_card',
             adType: 'REWARDED_DISCOVER',
@@ -320,41 +346,67 @@ export const DiscoverScreen: React.FC = React.memo(() => {
           });
 
           if (currentAdCardId.current) watchedAdIds.current.add(currentAdCardId.current);
-        } else {
-          triggerHaptic('error');
-          Alert.alert('Reward cancelled', 'Watch the full video without switching apps to earn VIB.');
-        }
-      },
-    );
+          scheduleBalanceResync();
+        },
+      );
 
-    const unsubscribeClosed = rewarded.addAdEventListener(AdEventType.CLOSED, () => {
-      reportAdEventWithPenaltyCheck({
+      const unsubscribeClosed = rewarded.addAdEventListener(AdEventType.CLOSED, () => {
+        settled = true;
+        clearLoadTimer();
+        reportAdEventWithPenaltyCheck({
+          placementKey: 'discover_feed_sponsored_card',
+          adType: 'REWARDED_DISCOVER',
+          eventType: 'DISMISSED',
+          screen: 'DISCOVER',
+          sessionId,
+        });
+        setAdPlaying(false);
+        unsubscribeLoaded();
+        unsubscribeEarned();
+        unsubscribeClosed();
+        unsubscribeError();
+
+        // Trigger shatter animation instead of immediate removal
+        if (currentAdCardId.current) {
+          setShatteringAdId(currentAdCardId.current);
+          watchedAdIds.current.delete(currentAdCardId.current);
+        }
+        currentAdCardId.current = null;
+        setLoadingAdId(null);
+        // Pre-load the next ad right after close for instant next display
+        preloadRewardedAd();
+      });
+
+      const unsubscribeError = rewarded.addAdEventListener(AdEventType.ERROR, fail);
+
+      if (wasPreloaded) {
+        showAd();
+      } else {
+        loadTimer = setTimeout(() => fail(new Error('ad load timed out')), AD_LOAD_TIMEOUT_MS);
+        loadAdWhenReady(rewarded, () => fail(new Error('ads unavailable')));
+      }
+    };
+
+    const failNoAd = () => {
+      reportAdEvent({
         placementKey: 'discover_feed_sponsored_card',
         adType: 'REWARDED_DISCOVER',
-        eventType: 'DISMISSED',
+        eventType: 'FAILED_TO_LOAD',
         screen: 'DISCOVER',
         sessionId,
+        errorCode: 'ssv_token_unavailable',
       });
       setAdPlaying(false);
-      unsubscribeLoaded();
-      unsubscribeEarned();
-      unsubscribeClosed();
-
-      // Trigger shatter animation instead of immediate removal
-      if (currentAdCardId.current) {
-        setShatteringAdId(currentAdCardId.current);
-        watchedAdIds.current.delete(currentAdCardId.current);
-      }
-      currentAdCardId.current = null;
       setLoadingAdId(null);
-      // Pre-load the next ad right after close for instant next display
-      preloadRewardedAd();
-    });
+      currentAdCardId.current = null;
+      triggerHaptic('warning');
+      Alert.alert('Ad unavailable', "Couldn't start the ad. Check your connection and try again.");
+    };
 
-    if (wasPreloaded) {
-      showAd();
+    if (preloadedAd) {
+      run(preloadedAd, true);
     } else {
-      rewarded.load();
+      buildRewardedAd('rewarded', adUnitId, 'REWARDED_DISCOVER', deviceId).then((ad) => (ad ? run(ad, false) : failNoAd()));
     }
     // preloadRewardedAd is intentionally omitted: it's a plain closure
     // recreated every render, but its behavior is fully determined by

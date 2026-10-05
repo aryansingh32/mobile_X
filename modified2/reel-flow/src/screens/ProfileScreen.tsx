@@ -14,9 +14,11 @@ import {
   Users,
 } from 'lucide-react-native';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
+import { useFeatureFlag } from '../hooks/useFeatureFlag';
 import { useAppStore } from '../store/useAppStore';
 import { COLORS, MOTION, RADIUS, SPACING, TYPOGRAPHY } from '../constants/theme';
 import ScreenHeader from '../components/ui/ScreenHeader';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 // Small tappable list row that scales down on press (see AppButton for the reference pattern).
 const PressableScale: React.FC<{ style?: any; onPress: () => void; children: React.ReactNode; accessibilityRole?: 'button' }> = ({ style, onPress, children, accessibilityRole }) => {
@@ -40,6 +42,7 @@ type ProfileScreenProps = {
 };
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onNavigate }) => {
+  const insets = useSafeAreaInsets();
   const { user, logout, todayCoinsEarned } = useAppStore(useShallow(s => ({ user: s.user, logout: s.logout, todayCoinsEarned: s.todayCoinsEarned })));
 
   const confirmSignOut = () => {
@@ -56,10 +59,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onNavigate
     ]);
   };
 
+  // Leaderboard and Achievements are still UI shells over hard-coded sample
+  // data (a fake "You — 15,230 coins" row), so they stay hidden until a backend
+  // exists and an admin turns the flag on (Feature Flags).
+  const leaderboardEnabled = useFeatureFlag('leaderboard_enabled', false);
+  const achievementsEnabled = useFeatureFlag('achievements_enabled', false);
+
   const menuRows: Array<{ icon: React.ReactNode; label: string; onPress: () => void }> = [
     { icon: <Users size={18} color={COLORS.white_80} />, label: 'Refer & Earn', onPress: () => onNavigate('referEarn') },
-    { icon: <Trophy size={18} color={COLORS.white_80} />, label: 'Leaderboard', onPress: () => onNavigate('leaderboard') },
-    { icon: <Gift size={18} color={COLORS.white_80} />, label: 'Achievements', onPress: () => onNavigate('achievements') },
+    ...(leaderboardEnabled ? [{ icon: <Trophy size={18} color={COLORS.white_80} />, label: 'Leaderboard', onPress: () => onNavigate('leaderboard') }] : []),
+    ...(achievementsEnabled ? [{ icon: <Gift size={18} color={COLORS.white_80} />, label: 'Achievements', onPress: () => onNavigate('achievements') }] : []),
     { icon: <Bell size={18} color={COLORS.white_80} />, label: 'Notifications', onPress: () => onNavigate('notifications') },
     { icon: <HelpCircle size={18} color={COLORS.white_80} />, label: 'Help & Support', onPress: () => onNavigate('help') },
     { icon: <SettingsIcon size={18} color={COLORS.white_80} />, label: 'Settings', onPress: () => onNavigate('settings') },
@@ -68,7 +77,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onNavigate
   return (
     <View style={styles.root}>
       <ScreenHeader title="Profile" onBack={onBack} />
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + SPACING.lg }]} showsVerticalScrollIndicator={false}>
         <View style={styles.identityCard}>
           <View style={styles.avatar}>
             <Text style={styles.avatarInitial}>{user?.name?.[0] || 'U'}</Text>

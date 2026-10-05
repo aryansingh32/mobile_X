@@ -20,6 +20,7 @@ jest.mock('../../config/db', () => ({
     coinLedger: {
       aggregate: jest.fn(),
       create: jest.fn(),
+      groupBy: jest.fn(),
     },
     $queryRaw: jest.fn(),
     $transaction: jest.fn(),
@@ -27,10 +28,10 @@ jest.mock('../../config/db', () => ({
 }));
 
 import prisma from '../../config/db';
-import { getBalance, addLedgerEntry } from '../ledgerService';
+import { getBalance, addLedgerEntry, getBalancesForUsers } from '../ledgerService';
 
 const mockedPrisma = prisma as unknown as {
-  coinLedger: { aggregate: jest.Mock; create: jest.Mock };
+  coinLedger: { aggregate: jest.Mock; create: jest.Mock; groupBy: jest.Mock };
   $queryRaw: jest.Mock;
   $transaction: jest.Mock;
 };
@@ -125,5 +126,43 @@ describe('ledgerService — shadow-ban balance exclusion', () => {
       );
       expect(mockedPrisma.$transaction).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('getBalancesForUsers — admin list must agree with getBalance', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  // The admin user list ran its own groupBy with no source filter, so a
+  // shadow-banned user's quarantined earnings were summed into the balance
+  // shown to the fraud analyst reviewing them — inflating exactly the
+  // accounts under suspicion, and disagreeing with the user's own wallet.
+  it('excludes SHADOW_ sources, the same as getBalance', async () => {
+    mockedPrisma.coinLedger.groupBy.mockResolvedValue([{ userId: 7, _sum: { amount: 120 } }]);
+
+    await getBalancesForUsers([7]);
+
+    const where = mockedPrisma.coinLedger.groupBy.mock.calls[0][0].where;
+    expect(where).toEqual(
+      expect.objectContaining({ NOT: { source: { startsWith: 'SHADOW_' } } }),
+    );
+  });
+
+  it('maps sums back per user and defaults missing users to 0', async () => {
+    mockedPrisma.coinLedger.groupBy.mockResolvedValue([
+      { userId: 7, _sum: { amount: 120 } },
+      { userId: 9, _sum: { amount: null } },
+    ]);
+
+    const balances = await getBalancesForUsers([7, 9, 11]);
+
+    expect(balances.get(7)).toBe(120);
+    expect(balances.get(9)).toBe(0);
+    expect(balances.get(11)).toBeUndefined();
+  });
+
+  it('does not query at all for an empty user list', async () => {
+    const balances = await getBalancesForUsers([]);
+    expect(balances.size).toBe(0);
+    expect(mockedPrisma.coinLedger.groupBy).not.toHaveBeenCalled();
   });
 });

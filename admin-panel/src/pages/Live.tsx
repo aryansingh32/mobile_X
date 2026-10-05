@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Radio, MapPin, Monitor, Smartphone } from 'lucide-react';
+import { Radio } from 'lucide-react';
 import { api } from '../services/api';
 
 const LiveTracking = () => {

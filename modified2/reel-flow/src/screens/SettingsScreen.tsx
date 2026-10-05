@@ -9,14 +9,15 @@ import {
   ShieldCheck,
   Star,
   Trash2,
-  UserCog,
   BellRing,
 } from 'lucide-react-native';
 import { GoogleSignin } from '@react-native-google-signin/google-signin';
+import DeviceInfo from 'react-native-device-info';
 import { deleteAccount } from '../api/user';
 import { useAppStore } from '../store/useAppStore';
 import { COLORS, MOTION, RADIUS, SPACING, TYPOGRAPHY } from '../constants/theme';
 import ScreenHeader from '../components/ui/ScreenHeader';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useToast } from '../components/ui/Toast';
 
 // Small tappable row that scales down on press (see AppButton for the reference pattern).
@@ -39,6 +40,7 @@ type SettingsScreenProps = {
 };
 
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onOpenHelp }) => {
+  const insets = useSafeAreaInsets();
   const { logout, hapticsEnabled, setHapticsEnabled } = useAppStore(useShallow(s => ({ logout: s.logout, hapticsEnabled: s.hapticsEnabled, setHapticsEnabled: s.setHapticsEnabled })));
   const { showToast } = useToast();
 
@@ -48,6 +50,15 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onOpenHe
       return;
     }
     Linking.openURL(url).catch(() => showToast('Could not open link', 'error'));
+  };
+
+  const openStoreListing = () => {
+    const packageName = 'com.ascend.reelsapp';
+    Linking.openURL(`market://details?id=${packageName}`).catch(() =>
+      Linking.openURL(`https://play.google.com/store/apps/details?id=${packageName}`).catch(() =>
+        showToast('Could not open the store listing', 'error'),
+      ),
+    );
   };
 
   const confirmAccountDeletion = () => {
@@ -85,18 +96,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({ onBack, onOpenHe
   };
 
   const rows: Array<{ icon: React.ReactNode; label: string; onPress: () => void }> = [
-    { icon: <UserCog size={18} color={COLORS.white_80} />, label: 'Account Settings', onPress: () => showToast('Account settings coming soon', 'info') },
     { icon: <ShieldCheck size={18} color={COLORS.white_80} />, label: 'Privacy Policy', onPress: () => openLegal(process.env.EXPO_PUBLIC_PRIVACY_URL) },
     { icon: <FileText size={18} color={COLORS.white_80} />, label: 'Terms & Conditions', onPress: () => openLegal(process.env.EXPO_PUBLIC_TERMS_URL) },
     { icon: <HelpCircle size={18} color={COLORS.white_80} />, label: 'Help & Support', onPress: onOpenHelp },
-    { icon: <Star size={18} color={COLORS.white_80} />, label: 'Rate Us', onPress: () => showToast('Thanks! Opening the store listing…', 'success') },
-    { icon: <Info size={18} color={COLORS.white_80} />, label: 'About App', onPress: () => showToast('Version 1.0.0', 'info') },
+    { icon: <Star size={18} color={COLORS.white_80} />, label: 'Rate Us', onPress: openStoreListing },
+    { icon: <Info size={18} color={COLORS.white_80} />, label: 'About App', onPress: () => showToast(`Version ${DeviceInfo.getVersion()} (${DeviceInfo.getBuildNumber()})`, 'info') },
   ];
 
   return (
     <View style={styles.root}>
       <ScreenHeader title="Settings" onBack={onBack} />
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + SPACING.lg }]} showsVerticalScrollIndicator={false}>
         <View style={styles.card}>
           {rows.map((row, index) => (
             <PressableScale key={row.label} style={[styles.row, index === rows.length - 1 && styles.rowLast]} onPress={row.onPress}>

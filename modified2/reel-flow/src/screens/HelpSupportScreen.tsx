@@ -3,6 +3,7 @@ import { Animated, Linking, Pressable, ScrollView, StyleSheet, Text, View } from
 import { ChevronDown, HelpCircle } from 'lucide-react-native';
 import { COLORS, MOTION, RADIUS, SPACING, TYPOGRAPHY } from '../constants/theme';
 import ScreenHeader from '../components/ui/ScreenHeader';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import AppButton from '../components/ui/AppButton';
 import { useToast } from '../components/ui/Toast';
 
@@ -20,26 +21,28 @@ const FaqCard: React.FC<{ onPress: () => void; children: React.ReactNode }> = ({
   );
 };
 
+// Must match what the app actually does — reviewers and users both read this.
 const FAQS = [
   {
     question: 'How do I earn VIB?',
-    answer: 'VIB are awarded for watching rewarded ads inside Games and the Watch & Earn / Discover sponsored cards, completing Offerwall tasks, and daily/referral bonuses. Watching Shorts or reading Discover news articles on their own does not award VIB — only the ad placements do.',
+    answer: 'By watching rewarded ads you choose to start (the reward cards on Home and Wallet, sponsored cards in Discover, and reward breaks in Shorts), completing daily missions, claiming the daily bonus, approved Offerwall tasks and verified store purchases, and commission when friends you referred redeem rewards. Watching Shorts or reading news on its own does not award VIB.',
   },
   {
     question: 'How do I redeem rewards?',
-    answer: 'Open Wallet, pick a voucher from the Redeem tab, and confirm — VIB is deducted immediately and your voucher or cashback request is queued for processing.',
+    answer: 'Open Wallet, pick a reward from the catalog and confirm. VIB is deducted immediately. Gift-card codes appear right away; cash and physical rewards are queued for review.',
   },
   {
     question: 'Why hasn\u2019t my withdrawal arrived yet?',
-    answer: 'Most payouts process within 24\u201372 hours. If it has been longer, check the status in Wallet > History, and contact support below with your transaction ID.',
+    answer: 'Cash and physical rewards are reviewed by our team before they are sent. Check the status in Wallet \u203a Rewards. If it is taking longer than expected, contact support below with the reward name and date.',
   },
   {
-    question: 'Why didn\u2019t I get VIB for a video?',
-    answer: 'Only ad placements pay VIB. Passive video/article viewing (Shorts, Discover news cards) is not rewarded — this is by design, to prevent reward fraud.',
+    question: 'Why did VIB I saw after an ad disappear?',
+    answer: 'VIB is confirmed by the ad network a few seconds after the ad closes. It is not credited if you reached the daily ad or VIB limit, closed the ad before the reward, or if rewards are paused on your device after a security check.',
   },
 ];
 
 export const HelpSupportScreen = ({ onBack }: { onBack: () => void }) => {
+  const insets = useSafeAreaInsets();
   const [openIndex, setOpenIndex] = useState<number | null>(null);
   const { showToast } = useToast();
 
@@ -51,7 +54,7 @@ export const HelpSupportScreen = ({ onBack }: { onBack: () => void }) => {
   return (
     <View style={styles.root}>
       <ScreenHeader title="Help & Support" onBack={onBack} />
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + SPACING.lg }]} showsVerticalScrollIndicator={false}>
         {FAQS.map((faq, index) => {
           const isOpen = openIndex === index;
           return (

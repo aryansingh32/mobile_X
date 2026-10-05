@@ -1,10 +1,11 @@
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Share, Image, Linking } from 'react-native';
+import { Animated, View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Share, Image, Linking } from 'react-native';
+import { MOTION } from '../constants/theme';
 import { useAppStore } from '../store/useAppStore';
 import { Shimmer } from '../components/ui/Shimmer';
-import { completeTask, getOfferwallTasks, getOfferwallWall, type OfferwallTask } from '../api/offerwall';
+import { completeTask, getOfferwallTasks, getOfferwallWall, getMyOfferwallCompletions, type OfferwallTask, type OfferwallCompletion } from '../api/offerwall';
 import { getReferralStats } from '../api/referral';
 import { claimDailyBonus, getDailyMissions, getProfile } from '../api/user';
 import { Coins, CheckSquare, Gift, Users, Copy, Share2, Sparkles } from 'lucide-react-native';
@@ -17,10 +18,23 @@ import { StoreScreen } from '../components/affiliate/StoreScreen';
 import { useFeatureFlag } from '../hooks/useFeatureFlag';
 import { OfferwallWebViewOverlay } from '../components/ui/OfferwallWebViewOverlay';
 import { getDeviceId } from '../utils/deviceSafety';
+import { getTabBarClearance } from '../components/BottomNavBar';
+import { PendingRewardsStrip } from '../components/ui/PendingRewardsStrip';
 
 export const RewardsScreen = React.memo(() => {
   const insets = useSafeAreaInsets();
   const storeEnabled = useFeatureFlag('affiliate_store_enabled', false);
+
+  // Same zero-animation gap as Wallet — the other main tab in the core
+  // "earn" loop had no mount-in treatment at all.
+  const headerFade = useRef(new Animated.Value(0)).current;
+  const headerY = useRef(new Animated.Value(16)).current;
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(headerFade, { toValue: 1, duration: MOTION.base, useNativeDriver: true }),
+      Animated.spring(headerY, { toValue: 0, useNativeDriver: true, ...MOTION.spring_soft }),
+    ]).start();
+  }, [headerFade, headerY]);
 
   const mountedRef = React.useRef(true);
   React.useEffect(() => { return () => { mountedRef.current = false; } }, []);
@@ -34,6 +48,8 @@ export const RewardsScreen = React.memo(() => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [tasks, setTasks] = useState<OfferwallTask[]>([]);
+  const [completions, setCompletions] = useState<OfferwallCompletion[]>([]);
+  const [pendingCoins, setPendingCoins] = useState(0);
   const [referralStats, setReferralStats] = useState<any>(null);
   const [missions, setMissions] = useState<any[]>([]);
   const [error, setError] = useState('');
@@ -65,8 +81,18 @@ export const RewardsScreen = React.memo(() => {
         // nothing to do here besides clearing the top-level loading spinner.
         return;
       } else if (activeTab === 'tasks') {
-        const res = await getOfferwallTasks();
-        if (mounted) setTasks(res.data || []);
+        // Claims are fetched alongside the catalog: a claimed task is removed
+        // from /tasks immediately, so the pending list is the only place the
+        // user can see it still exists and is waiting on review.
+        const [res, claims] = await Promise.all([
+          getOfferwallTasks(),
+          getMyOfferwallCompletions().catch(() => ({ data: [], pendingCoins: 0 })),
+        ]);
+        if (mounted) {
+          setTasks(res.data || []);
+          setCompletions(claims.data || []);
+          setPendingCoins(claims.pendingCoins || 0);
+        }
       } else if (activeTab === 'referrals') {
         const stats = await getReferralStats();
         if (mounted) setReferralStats(stats.data);
@@ -114,15 +140,21 @@ export const RewardsScreen = React.memo(() => {
     try {
       if (mountedRef.current) setBusyTaskId(taskId);
       const result = await completeTask(taskId);
-      // updateBalance() already applies the earned delta to the store
-      // correctly (a functional update, race-safe against other concurrent
-      // coin-earning actions). The profile refresh below is just a
-      // best-effort correction toward server truth — if IT fails, that must
-      // not turn into a "task could not be completed" error toast for a
-      // task that, in fact, already completed and paid out.
+      // Submitting a task no longer pays out on the spot — these completions
+      // are self-attested with nothing verifying them, so they now go to an
+      // operator review queue and coins arrive on approval. coinsEarned is 0
+      // here; updateBalance is still called for the (rare) case where the
+      // server does return a credit, and the profile refresh below remains a
+      // best-effort correction toward server truth that must never surface as
+      // a "task could not be completed" error.
       updateBalance(result.coinsEarned || 0);
-      trackEvent('OFFERWALL', 1);
-      showToast(<View style={{flexDirection: 'row', alignItems: 'center'}}><Text style={{color: '#fff', fontSize: 14}}>Task complete — you earned {result.coinsEarned || 0} </Text><VIBIcon size={14} /><Text style={{color: '#fff', fontSize: 14}}>.</Text></View>, 'success');
+      const pending = result.pendingCoins ?? 0;
+      showToast(
+        result.coinsEarned
+          ? <View style={{flexDirection: 'row', alignItems: 'center'}}><Text style={{color: '#fff', fontSize: 14}}>Task complete — you earned {result.coinsEarned} </Text><VIBIcon size={14} /><Text style={{color: '#fff', fontSize: 14}}>.</Text></View>
+          : <View style={{flexDirection: 'row', alignItems: 'center'}}><Text style={{color: '#fff', fontSize: 14}}>Submitted for review — {pending} </Text><VIBIcon size={14} /><Text style={{color: '#fff', fontSize: 14}}> lands once it's verified.</Text></View>,
+        result.coinsEarned ? 'success' : 'info',
+      );
       const profile = await getProfile().catch(() => null);
       if (profile?.coins !== undefined) setBalance(profile.coins);
       await loadData().catch(() => {});
@@ -191,13 +223,13 @@ export const RewardsScreen = React.memo(() => {
 
   return (
     <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: Math.max(60, insets.top) }]}>
+      <Animated.View style={[styles.header, { paddingTop: Math.max(60, insets.top), opacity: headerFade, transform: [{ translateY: headerY }] }]}>
         <Text style={styles.headerTitle}>Earn More</Text>
         <View style={styles.balanceBadge}>
           <Text style={styles.balanceText}>{coinBalance}</Text>
           <VIBIcon size={16} style={{ marginLeft: 4 }} animated />
         </View>
-      </View>
+      </Animated.View>
 
       {renderTabs()}
 
@@ -210,6 +242,7 @@ export const RewardsScreen = React.memo(() => {
       ) : (
       <ScrollView
         style={styles.content}
+        contentContainerStyle={{ paddingBottom: getTabBarClearance(insets.bottom) }}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#FFD700" />}
       >
         {error ? (
@@ -236,6 +269,18 @@ export const RewardsScreen = React.memo(() => {
                 </View>
               </TouchableOpacity>
             )}
+            <PendingRewardsStrip
+              rows={completions.map((c) => ({
+                id: c.id,
+                title: c.taskTitle,
+                coins: c.rewardCoins,
+                status: c.status,
+                at: c.completedAt,
+              }))}
+              pendingCoins={pendingCoins}
+              caption="Tasks are checked by our team before coins are added. This usually takes a little while."
+            />
+
             {tasks.length === 0 ? (
               <Text style={styles.emptyText}>No tasks available right now — check back later!</Text>
             ) : tasks.map((task) => (
@@ -257,7 +302,9 @@ export const RewardsScreen = React.memo(() => {
                     onPress={() => handleTask(task)}
                     disabled={busyTaskId !== null}
                   >
-                    <Text style={styles.startButtonText}>{busyTaskId === task.id ? 'Working…' : 'Complete'}</Text>
+                    {/* "Submit", not "Complete" — tapping this files a claim
+                        for review, it does not credit the coins. */}
+                    <Text style={styles.startButtonText}>{busyTaskId === task.id ? 'Working…' : 'Submit'}</Text>
                   </TouchableOpacity>
                 </View>
               </View>
