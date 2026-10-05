@@ -1,0 +1,1127 @@
+[
+ {
+  "slug": "hitball",
+  "title": "Pinball Precision",
+  "subtitle": "Arcade",
+  "accent": "#F2994A",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "hitball",
+  "thumbnail": "hitball/assets/ball.png",
+  "sortOrder": 0,
+  "audioSlots": [
+   "coin",
+   "shoot"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "puzzle",
+  "title": "Picture Puzzle",
+  "subtitle": "Brain",
+  "accent": "#FF4D1A",
+  "iconName": "Brain",
+  "orientation": "portrait",
+  "path": "puzzle",
+  "thumbnail": "puzzle/assets/img/jinduBg.png",
+  "sortOrder": 10,
+  "audioSlots": [
+   "swipe"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "minorminer",
+  "title": "Little Gold Miner",
+  "subtitle": "Arcade",
+  "accent": "#FFD700",
+  "iconName": "Gamepad2",
+  "orientation": "landscape",
+  "path": "minorminer",
+  "thumbnail": "minorminer/assets/img/player-speedo-warp.png",
+  "sortOrder": 20,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "blip",
+   "dead-drill",
+   "drill",
+   "drill-burst",
+   "dust",
+   "field1",
+   "field2",
+   "final-level",
+   "footstep",
+   "hard-mode",
+   "intro",
+   "jump",
+   "player_die",
+   "powerup",
+   "rumble",
+   "secret",
+   "spring",
+   "start_game",
+   "victory"
+  ]
+ },
+ {
+  "slug": "breakout3",
+  "title": "Brick Breaker",
+  "subtitle": "Arcade",
+  "accent": "#27E1C1",
+  "iconName": "Gamepad2",
+  "orientation": "landscape",
+  "path": "breakout3",
+  "thumbnail": "breakout3/assets/breakout.png",
+  "sortOrder": 30,
+  "audioSlots": [
+   "hit",
+   "lose",
+   "bounce"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "run",
+  "title": "Dodge Run",
+  "subtitle": "Casual",
+  "accent": "#B983FF",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "run",
+  "thumbnail": "run/assets/run_bg.jpg",
+  "sortOrder": 40,
+  "audioSlots": [
+   "hit"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "fruit",
+  "title": "Fruit Slice",
+  "subtitle": "Action",
+  "accent": "#B983FF",
+  "iconName": "Zap",
+  "orientation": "landscape",
+  "path": "fruit",
+  "thumbnail": "fruit/assets/logo.png",
+  "sortOrder": 50,
+  "audioSlots": [
+   "slice",
+   "explode",
+   "lose"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "charge",
+  "title": "Keep Charging",
+  "subtitle": "Casual",
+  "accent": "#7CFFB2",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "charge",
+  "thumbnail": "charge/assets/images/title11.png",
+  "sortOrder": 60,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "audio-bg",
+   "audio-over",
+   "audio-zizizi",
+   "gogo",
+   "start"
+  ]
+ },
+ {
+  "slug": "susliks",
+  "title": "Whack-a-Mole Battle",
+  "subtitle": "Arcade",
+  "accent": "#27E1C1",
+  "iconName": "Gamepad2",
+  "orientation": "landscape",
+  "path": "susliks",
+  "thumbnail": "susliks/assets/bg.png",
+  "sortOrder": 70,
+  "audioSlots": [
+   "hit"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "petparty",
+  "title": "Pet Pop Party",
+  "subtitle": "Casual",
+  "accent": "#B983FF",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "petparty",
+  "thumbnail": "petparty/assets/images/game/fullscreen_icon.png",
+  "sortOrder": 80,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "bg_sound",
+   "button_click",
+   "jellybreak",
+   "level_fail",
+   "level_finish",
+   "level_start",
+   "level_up",
+   "monster0",
+   "monster1",
+   "monster2",
+   "monster3",
+   "monster4",
+   "monster5",
+   "new_spawn",
+   "no_more_moves",
+   "powermonster",
+   "punch",
+   "splash_screen_bg",
+   "swipe",
+   "wrong_move"
+  ]
+ },
+ {
+  "slug": "arpg",
+  "title": "Action RPG Quest",
+  "subtitle": "RPG",
+  "accent": "#FFD700",
+  "iconName": "Shield",
+  "orientation": "portrait",
+  "path": "arpg",
+  "thumbnail": "arpg/images/logo.png",
+  "sortOrder": 90,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "battleMusic",
+   "battleStart",
+   "enemyAttack",
+   "enemyKilled",
+   "hit1",
+   "hit2",
+   "hit3",
+   "mainMusic",
+   "type"
+  ]
+ },
+ {
+  "slug": "rocket",
+  "title": "Rocket Flight",
+  "subtitle": "Simulation",
+  "accent": "#6B8CFF",
+  "iconName": "Brain",
+  "orientation": "portrait",
+  "path": "rocket",
+  "thumbnail": "rocket/assets/sitelogo-sheet0.png",
+  "sortOrder": 100,
+  "audioSlots": [
+   "score"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "tank",
+  "title": "Modern Tank Battle",
+  "subtitle": "Action",
+  "accent": "#B983FF",
+  "iconName": "Zap",
+  "orientation": "landscape",
+  "path": "tank",
+  "thumbnail": "tank/assets/img/player1.png",
+  "sortOrder": 110,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "sound-boom1",
+   "sound-boom2",
+   "sound-fire",
+   "sound-hit",
+   "sound-over",
+   "sound-start",
+   "sound-win"
+  ]
+ },
+ {
+  "slug": "getcockscomb",
+  "title": "Catch the Crests",
+  "subtitle": "Casual",
+  "accent": "#27E1C1",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "getcockscomb",
+  "thumbnail": "getcockscomb/assets/images/title.png",
+  "sortOrder": 120,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "bgm",
+   "boom",
+   "click",
+   "get",
+   "lose"
+  ]
+ },
+ {
+  "slug": "jokingyou",
+  "title": "Joking Around",
+  "subtitle": "Casual",
+  "accent": "#27E1C1",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "jokingyou",
+  "thumbnail": "jokingyou/assets/sprites/player/PlayerMask.png",
+  "sortOrder": 130,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "Megaman",
+   "dJump",
+   "death",
+   "jump",
+   "spikeTrap"
+  ]
+ },
+ {
+  "slug": "allalive",
+  "title": "Nobody Dies",
+  "subtitle": "Action",
+  "accent": "#56CCF2",
+  "iconName": "Zap",
+  "orientation": "portrait",
+  "path": "allalive",
+  "thumbnail": "allalive/assets/background.jpg",
+  "sortOrder": 140,
+  "audioSlots": [
+   "jump"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "fctank",
+  "title": "Tank Defense",
+  "subtitle": "Action",
+  "accent": "#56CCF2",
+  "iconName": "Zap",
+  "orientation": "landscape",
+  "path": "fctank",
+  "thumbnail": "fctank/assets/logo.jpg",
+  "sortOrder": 150,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "sound-enemy-boom",
+   "sound-enemy-fire",
+   "sound-generate-award",
+   "sound-get-award",
+   "sound-hit-brick",
+   "sound-hit-iron",
+   "sound-over",
+   "sound-player-boom",
+   "sound-player-fire",
+   "sound-start",
+   "sound-win"
+  ]
+ },
+ {
+  "slug": "40963",
+  "title": "4096 Mania",
+  "subtitle": "Puzzle",
+  "accent": "#6B8CFF",
+  "iconName": "Brain",
+  "orientation": "portrait",
+  "path": "40963",
+  "thumbnail": "40963/assets/sprites/logo.png",
+  "sortOrder": 160,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "grow",
+   "move"
+  ]
+ },
+ {
+  "slug": "nail",
+  "title": "Avoid the Spikes",
+  "subtitle": "Arcade",
+  "accent": "#FFD700",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "nail",
+  "thumbnail": "nail/assets/bird.png",
+  "sortOrder": 170,
+  "audioSlots": [
+   "jump",
+   "score"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "seckill",
+  "title": "Boss Rush",
+  "subtitle": "Action",
+  "accent": "#7CFFB2",
+  "iconName": "Zap",
+  "orientation": "portrait",
+  "path": "seckill",
+  "thumbnail": "seckill/assets/backGround.png",
+  "sortOrder": 180,
+  "audioSlots": [
+   "powerup",
+   "shoot"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "planewar",
+  "title": "Alien Plane Invasion",
+  "subtitle": "Shooter",
+  "accent": "#6B8CFF",
+  "iconName": "Crosshair",
+  "orientation": "portrait",
+  "path": "planewar",
+  "thumbnail": "planewar/assets/player.png",
+  "sortOrder": 190,
+  "audioSlots": [
+   "explode",
+   "hurt"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "shoot",
+  "title": "Top-down Shooter",
+  "subtitle": "Shooter",
+  "accent": "#27E1C1",
+  "iconName": "Crosshair",
+  "orientation": "landscape",
+  "path": "shoot",
+  "thumbnail": "shoot/assets/bg.jpg",
+  "sortOrder": 200,
+  "audioSlots": [
+   "shoot",
+   "bomb",
+   "explode"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "ballgame",
+  "title": "Coin Hockey",
+  "subtitle": "Sports",
+  "accent": "#FF4D1A",
+  "iconName": "Gamepad2",
+  "orientation": "landscape",
+  "path": "ballgame",
+  "thumbnail": "ballgame/assets/yellow.png",
+  "sortOrder": 210,
+  "audioSlots": [
+   "score",
+   "hit"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "knifehit3",
+  "title": "Knife Hit Master",
+  "subtitle": "Arcade",
+  "accent": "#FFD700",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "knifehit3",
+  "thumbnail": "knifehit3/assets/target.png",
+  "sortOrder": 220,
+  "audioSlots": [
+   "shoot",
+   "hit"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "twowar",
+  "title": "Twin Fighters",
+  "subtitle": "Action",
+  "accent": "#B983FF",
+  "iconName": "Zap",
+  "orientation": "portrait",
+  "path": "twowar",
+  "thumbnail": "twowar/images/background.jpg",
+  "sortOrder": 230,
+  "audioSlots": [
+   "swipe",
+   "score"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "jump",
+  "title": "Sky Jumper",
+  "subtitle": "Arcade",
+  "accent": "#B983FF",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "jump",
+  "thumbnail": "jump/images/bg.jpg",
+  "sortOrder": 240,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "bg",
+   "click",
+   "false1",
+   "false2",
+   "jump",
+   "spring"
+  ]
+ },
+ {
+  "slug": "eatball",
+  "title": "Ball Eater",
+  "subtitle": "Casual",
+  "accent": "#6B8CFF",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "eatball",
+  "thumbnail": "eatball/assets/logo.png",
+  "sortOrder": 250,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "bgm",
+   "destroy",
+   "lose",
+   "win"
+  ]
+ },
+ {
+  "slug": "collectstar",
+  "title": "Catch Stars",
+  "subtitle": "Casual",
+  "accent": "#56CCF2",
+  "iconName": "Gamepad2",
+  "orientation": "landscape",
+  "path": "collectstar",
+  "thumbnail": "collectstar/assets/dude.png",
+  "sortOrder": 260,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "aidboom",
+   "badboom"
+  ]
+ },
+ {
+  "slug": "rpgdemo",
+  "title": "Retro RPG Quest",
+  "subtitle": "RPG",
+  "accent": "#56CCF2",
+  "iconName": "Shield",
+  "orientation": "portrait",
+  "path": "rpgdemo",
+  "thumbnail": "rpgdemo/assets/button-menu.png",
+  "sortOrder": 270,
+  "audioSlots": [
+   "shoot",
+   "win"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "fifty",
+  "title": "Survive 50 Seconds",
+  "subtitle": "Survival",
+  "accent": "#7CFFB2",
+  "iconName": "Zap",
+  "orientation": "portrait",
+  "path": "fifty",
+  "thumbnail": "fifty/assets/logo.png",
+  "sortOrder": 280,
+  "audioSlots": [],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "timberpig",
+  "title": "Woodcutter Pig",
+  "subtitle": "Casual",
+  "accent": "#B983FF",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "timberpig",
+  "thumbnail": "timberpig/assets/title.png",
+  "sortOrder": 290,
+  "audioSlots": [
+   "score"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "simplechess",
+  "title": "Alien Attack",
+  "subtitle": "Brain",
+  "accent": "#27E1C1",
+  "iconName": "Brain",
+  "orientation": "landscape",
+  "path": "simplechess",
+  "thumbnail": "simplechess/assets/images/logo.png",
+  "sortOrder": 300,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "button_down",
+   "button_over",
+   "move",
+   "music"
+  ]
+ },
+ {
+  "slug": "attackonball",
+  "title": "Attack On Ball",
+  "subtitle": "Arcade",
+  "accent": "#B983FF",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "attackonball",
+  "thumbnail": "attackonball/assets/Title.png",
+  "sortOrder": 310,
+  "audioSlots": [
+   "jump",
+   "coin"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "dragandmatch",
+  "title": "Drag & Match",
+  "subtitle": "Puzzle",
+  "accent": "#7CFFB2",
+  "iconName": "Brain",
+  "orientation": "portrait",
+  "path": "dragandmatch",
+  "thumbnail": "dragandmatch/assets/tiles.png",
+  "sortOrder": 320,
+  "audioSlots": [
+   "swipe",
+   "score"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "kite",
+  "title": "Fly the Kite",
+  "subtitle": "Casual",
+  "accent": "#56CCF2",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "kite",
+  "thumbnail": "kite/assets/mainMenuBg.jpg",
+  "sortOrder": 330,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "gameMusic"
+  ]
+ },
+ {
+  "slug": "bottle3",
+  "title": "Falling Bottles",
+  "subtitle": "Arcade",
+  "accent": "#7CFFB2",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "bottle3",
+  "thumbnail": "bottle3/assets/logo_main-sheet0.png",
+  "sortOrder": 340,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "click",
+   "gift",
+   "sklo2",
+   "swing"
+  ]
+ },
+ {
+  "slug": "tacit",
+  "title": "Tacit",
+  "subtitle": "Brain",
+  "accent": "#FFD700",
+  "iconName": "Brain",
+  "orientation": "landscape",
+  "path": "tacit",
+  "thumbnail": "tacit/assets/icons/missonicon_green_1.png",
+  "sortOrder": 350,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "sound-error",
+   "sound-gameover",
+   "sound-menu",
+   "sound-nextlevel",
+   "sound-right",
+   "sound-startlevel",
+   "sound-win"
+  ]
+ },
+ {
+  "slug": "starship",
+  "title": "Interstellar Starship",
+  "subtitle": "Simulation",
+  "accent": "#FF4D1A",
+  "iconName": "Brain",
+  "orientation": "landscape",
+  "path": "starship",
+  "thumbnail": "starship/assets/player.png",
+  "sortOrder": 360,
+  "audioSlots": [
+   "shoot",
+   "hurt",
+   "explode"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "shenjingmao",
+  "title": "Trap the Cat",
+  "subtitle": "Puzzle",
+  "accent": "#FF4D1A",
+  "iconName": "Brain",
+  "orientation": "portrait",
+  "path": "shenjingmao",
+  "thumbnail": "shenjingmao/assets/images/bg.jpg",
+  "sortOrder": 370,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "crazy",
+   "laugh",
+   "step"
+  ]
+ },
+ {
+  "slug": "fruitwar",
+  "title": "Fruit War",
+  "subtitle": "Action",
+  "accent": "#27E1C1",
+  "iconName": "Zap",
+  "orientation": "portrait",
+  "path": "fruitwar",
+  "thumbnail": "fruitwar/images/bg_orange.png",
+  "sortOrder": 380,
+  "audioSlots": [
+   "jump",
+   "score"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "p2ball",
+  "title": "Ball Blast",
+  "subtitle": "Arcade",
+  "accent": "#FF4D1A",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "p2ball",
+  "thumbnail": "p2ball/img/balls2.png",
+  "sortOrder": 390,
+  "audioSlots": [
+   "shoot",
+   "hit"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "skeletonguard",
+  "title": "Skeleton Tower Defense",
+  "subtitle": "Strategy",
+  "accent": "#7CFFB2",
+  "iconName": "Gamepad2",
+  "orientation": "landscape",
+  "path": "skeletonguard",
+  "thumbnail": "skeletonguard/assets/backgrounds/tower.png",
+  "sortOrder": 400,
+  "audioSlots": [
+   "spawn",
+   "hit",
+   "hurt"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "magicplain",
+  "title": "Bomb Plains",
+  "subtitle": "Action",
+  "accent": "#B983FF",
+  "iconName": "Zap",
+  "orientation": "landscape",
+  "path": "magicplain",
+  "thumbnail": "magicplain/assets/tileset.png",
+  "sortOrder": 410,
+  "audioSlots": [],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "getthestarforyou",
+  "title": "Pluck Stars for You",
+  "subtitle": "Casual",
+  "accent": "#56CCF2",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "getthestarforyou",
+  "thumbnail": "getthestarforyou/assets/images/menu.png",
+  "sortOrder": 420,
+  "audioSlots": [
+   "score",
+   "jump"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "eliminate",
+  "title": "Hero Drop",
+  "subtitle": "Puzzle",
+  "accent": "#FF4D1A",
+  "iconName": "Brain",
+  "orientation": "portrait",
+  "path": "eliminate",
+  "thumbnail": "eliminate/assets/sprites/tiles.png",
+  "sortOrder": 430,
+  "audioSlots": [
+   "pop",
+   "swipe",
+   "coin"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "plane",
+  "title": "Retro Jet Fighter",
+  "subtitle": "Shooter",
+  "accent": "#F2994A",
+  "iconName": "Crosshair",
+  "orientation": "portrait",
+  "path": "plane",
+  "thumbnail": "plane/assets/logo.jpg",
+  "sortOrder": 440,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "ao",
+   "crash1",
+   "crash2",
+   "crash3",
+   "deng",
+   "fashe",
+   "normalback",
+   "pi",
+   "playback"
+  ]
+ },
+ {
+  "slug": "mota",
+  "title": "Magic Tower Ascent",
+  "subtitle": "RPG",
+  "accent": "#FF4D1A",
+  "iconName": "Shield",
+  "orientation": "portrait",
+  "path": "mota",
+  "thumbnail": "mota/assets/player.png",
+  "sortOrder": 450,
+  "audioSlots": [
+   "hit",
+   "coin"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "dinosaur",
+  "title": "Dino Fruit Hunt",
+  "subtitle": "Arcade",
+  "accent": "#27E1C1",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "dinosaur",
+  "thumbnail": "dinosaur/assets/images/BG.png",
+  "sortOrder": 460,
+  "audioSlots": [
+   "jump",
+   "coin"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "downfloor",
+  "title": "Going Downstairs",
+  "subtitle": "Arcade",
+  "accent": "#56CCF2",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "downfloor",
+  "thumbnail": "downfloor/assets/hero.png",
+  "sortOrder": 470,
+  "audioSlots": [
+   "coin",
+   "hit",
+   "powerup",
+   "hurt",
+   "score"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "quitsmoke",
+  "title": "Smoke Stopper",
+  "subtitle": "Casual",
+  "accent": "#27E1C1",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "quitsmoke",
+  "thumbnail": "quitsmoke/assets/images/preloadbar.png",
+  "sortOrder": 480,
+  "audioSlots": [],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "getogether",
+  "title": "Get Together",
+  "subtitle": "Casual",
+  "accent": "#6B8CFF",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "getogether",
+  "thumbnail": "getogether/assets/background.png",
+  "sortOrder": 490,
+  "audioSlots": [
+   "win",
+   "jump"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "memory",
+  "title": "Card Memory Match",
+  "subtitle": "Brain",
+  "accent": "#56CCF2",
+  "iconName": "Brain",
+  "orientation": "portrait",
+  "path": "memory",
+  "thumbnail": "memory/assets/background2.png",
+  "sortOrder": 500,
+  "audioSlots": [
+   "flip",
+   "score"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "maze",
+  "title": "Labyrinth Escape",
+  "subtitle": "Puzzle",
+  "accent": "#56CCF2",
+  "iconName": "Brain",
+  "orientation": "portrait",
+  "path": "maze",
+  "thumbnail": "maze/assets/player.png",
+  "sortOrder": 510,
+  "audioSlots": [
+   "key",
+   "coin",
+   "win"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "circlepath",
+  "title": "Climb Higher",
+  "subtitle": "Casual",
+  "accent": "#F2994A",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "circlepath",
+  "thumbnail": "circlepath/assets/ball.png",
+  "sortOrder": 520,
+  "audioSlots": [
+   "score"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "flappybird",
+  "title": "Tap Bird",
+  "subtitle": "Arcade",
+  "accent": "#FF4D1A",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "flappybird",
+  "thumbnail": "flappybird/assets/title.png",
+  "sortOrder": 530,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "fly_sound",
+   "hit_ground_sound",
+   "hit_pipe_sound",
+   "score_sound"
+  ]
+ },
+ {
+  "slug": "rhythm",
+  "title": "Rhythm Tap",
+  "subtitle": "Music",
+  "accent": "#7CFFB2",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "rhythm",
+  "thumbnail": "rhythm/image/beijing0006.png",
+  "sortOrder": 540,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "mainMusic",
+   "missMusic",
+   "overMusic",
+   "readyMusic"
+  ]
+ },
+ {
+  "slug": "donottapwhitetile",
+  "title": "Dark Tiles",
+  "subtitle": "Arcade",
+  "accent": "#FFD700",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "donottapwhitetile",
+  "thumbnail": "donottapwhitetile/assets/background.png",
+  "sortOrder": 550,
+  "audioSlots": [
+   "score",
+   "hit"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "breaklovers",
+  "title": "Lovers Splitter",
+  "subtitle": "Casual",
+  "accent": "#B983FF",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "breaklovers",
+  "thumbnail": "breaklovers/assets/img/bg.png",
+  "sortOrder": 560,
+  "audioSlots": [
+   "hit"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "candy",
+  "title": "Feed the Candy Monster",
+  "subtitle": "Casual",
+  "accent": "#6B8CFF",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "candy",
+  "thumbnail": "candy/img/monster-cover.png",
+  "sortOrder": 570,
+  "audioSlots": [],
+  "builtinAudioKeys": [
+   "audio-click",
+   "audio-eating",
+   "audio-music",
+   "audio-newlevel"
+  ]
+ },
+ {
+  "slug": "getcoins3",
+  "title": "Gold Coins Collector",
+  "subtitle": "Casual",
+  "accent": "#FF4D1A",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "getcoins3",
+  "thumbnail": "getcoins3/assets/images/gold_bar.png",
+  "sortOrder": 580,
+  "audioSlots": [
+   "coin"
+  ],
+  "builtinAudioKeys": [
+   "click"
+  ]
+ },
+ {
+  "slug": "jumpone",
+  "title": "Jump and Hop",
+  "subtitle": "Casual",
+  "accent": "#27E1C1",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "jumpone",
+  "thumbnail": "jumpone/assets/icons.png",
+  "sortOrder": 590,
+  "audioSlots": [
+   "jump",
+   "score"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "2048",
+  "title": "2048",
+  "subtitle": "Puzzle",
+  "accent": "#F2994A",
+  "iconName": "Brain",
+  "orientation": "portrait",
+  "path": "2048",
+  "thumbnail": "2048/assets/logo.png",
+  "sortOrder": 600,
+  "audioSlots": [
+   "score",
+   "swipe"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "scaldfish",
+  "title": "Lantern Stack",
+  "subtitle": "Casual",
+  "accent": "#7CFFB2",
+  "iconName": "Gamepad2",
+  "orientation": "portrait",
+  "path": "scaldfish",
+  "thumbnail": "scaldfish/assets/icon.jpg",
+  "sortOrder": 610,
+  "audioSlots": [
+   "score"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "runrobot",
+  "title": "Run Robot Run",
+  "subtitle": "Runner",
+  "accent": "#7CFFB2",
+  "iconName": "Zap",
+  "orientation": "landscape",
+  "path": "runrobot",
+  "thumbnail": "runrobot/assets/apple-touch-icon.png",
+  "sortOrder": 620,
+  "audioSlots": [
+   "jump",
+   "coin"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "quickrush3",
+  "title": "Quick Rush Runner",
+  "subtitle": "Runner",
+  "accent": "#FF4D1A",
+  "iconName": "Zap",
+  "orientation": "portrait",
+  "path": "quickrush3",
+  "thumbnail": "quickrush3/assets/images/rush-menu-scene.png",
+  "sortOrder": 630,
+  "audioSlots": [
+   "score",
+   "jump"
+  ],
+  "builtinAudioKeys": []
+ },
+ {
+  "slug": "legendofwolf",
+  "title": "Legend of the Wolf",
+  "subtitle": "Adventure",
+  "accent": "#FF4D1A",
+  "iconName": "Shield",
+  "orientation": "landscape",
+  "path": "legendofwolf",
+  "thumbnail": "legendofwolf/assets/images/menu-sprites2.png",
+  "sortOrder": 640,
+  "audioSlots": [
+   "hit"
+  ],
+  "builtinAudioKeys": []
+ }
+]

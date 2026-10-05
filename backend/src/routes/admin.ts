@@ -191,3 +191,23 @@ router.get('/offerwall/completions', authorizeFinanceAdmin, getOfferwallCompleti
 router.post('/offerwall/completions/:id/review', authorizeFinanceAdmin, reviewOfferwallCompletion);
 
 export default router;
+
+// Games catalog: upload packages, metadata, thumbnails and per-game audio.
+import {
+  adminListGames, adminCreateGame, adminReplacePackage, adminUpdateGame, adminDeleteGame,
+  adminUploadThumbnail, adminUploadAudio, adminUpdateAudio, adminDeleteAudio,
+} from '../controllers/gamesController';
+import { singleUpload } from '../middlewares/uploadMiddleware';
+import { GAME_ZIP_MAX_BYTES } from '../services/gamePackageService';
+import express from 'express';
+
+const smallJson = express.json({ limit: '20kb' });
+router.get('/games', authorizeSuperAdmin, adminListGames);
+router.post('/games', authorizeSuperAdmin, singleUpload('package', GAME_ZIP_MAX_BYTES), adminCreateGame);
+router.post('/games/:id/package', authorizeSuperAdmin, singleUpload('package', GAME_ZIP_MAX_BYTES), adminReplacePackage);
+router.put('/games/:id', authorizeSuperAdmin, smallJson, adminUpdateGame);
+router.delete('/games/:id', authorizeSuperAdmin, adminDeleteGame);
+router.post('/games/:id/thumbnail', authorizeSuperAdmin, singleUpload('file', 2 * 1024 * 1024), adminUploadThumbnail);
+router.put('/games/:id/audio/:slot', authorizeSuperAdmin, singleUpload('file', 15 * 1024 * 1024), adminUploadAudio);
+router.patch('/games/:id/audio/:slot', authorizeSuperAdmin, smallJson, adminUpdateAudio);
+router.delete('/games/:id/audio/:slot', authorizeSuperAdmin, adminDeleteAudio);

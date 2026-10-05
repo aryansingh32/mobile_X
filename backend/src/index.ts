@@ -21,6 +21,8 @@ import { errorHandler } from './middlewares/errorMiddleware';
 import { fraudDetectionMiddleware } from './middlewares/fraudMiddleware';
 import { cacheMiddleware } from './middlewares/cacheMiddleware';
 import { verifyApiSignature } from './middlewares/signatureMiddleware';
+import playRoutes from './routes/play';
+import gamesRoutes from './routes/games';
 import { authenticate } from './middlewares/authMiddleware';
 
 import authRoutes from './routes/auth';
@@ -62,6 +64,11 @@ const allowedOrigins = (process.env.CORS_ALLOWED_ORIGINS || 'http://localhost:51
   .split(',')
   .map(origin => origin.trim())
   .filter(Boolean);
+
+// Uploaded games / audio served from storage. Deliberately ahead of helmet's
+// CSP (games run inline scripts), CORS and the API rate limits (one game page
+// pulls in dozens of assets). See routes/play.ts.
+app.use('/play', playRoutes);
 
 app.use(express.json({ limit: '10kb' })); // Limit body size to prevent payload overflow
 app.use(cors({
@@ -205,6 +212,7 @@ app.use('/api/wallet', walletRoutes);
 app.use('/api/referral', referralRoutes);
 app.use('/api/rewards', rewardsRoutes);
 app.use('/api/config', configRoutes);
+app.use('/api/games', gamesRoutes);
 app.use('/api/telemetry', telemetryRoutes);
 app.use('/api/affiliate', affiliateRoutes);
 

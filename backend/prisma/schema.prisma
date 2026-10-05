@@ -8,58 +8,58 @@ datasource db {
 }
 
 model User {
-  id              Int      @id @default(autoincrement())
-  googleId        String?  @unique
-  email           String   @unique
-  name            String
-  role            String   @default("USER") // USER, SUPER_ADMIN, FINANCE_ADMIN, FRAUD_ANALYST
-  trustScore      Int      @default(50) // 0-100
-  riskScore       Int      @default(0)  // 0-100
-  shadowBanned    Boolean  @default(false)
-  banned          Boolean  @default(false)
-  
-  xp              Int      @default(0)
-  level           Int      @default(1)
-  streak          Int      @default(0)
-  lastLogin       DateTime @default(now())
-  createdAt       DateTime @default(now())
+  id           Int     @id @default(autoincrement())
+  googleId     String? @unique
+  email        String  @unique
+  name         String
+  role         String  @default("USER") // USER, SUPER_ADMIN, FINANCE_ADMIN, FRAUD_ANALYST
+  trustScore   Int     @default(50) // 0-100
+  riskScore    Int     @default(0) // 0-100
+  shadowBanned Boolean @default(false)
+  banned       Boolean @default(false)
+
+  xp        Int      @default(0)
+  level     Int      @default(1)
+  streak    Int      @default(0)
+  lastLogin DateTime @default(now())
+  createdAt DateTime @default(now())
 
   country           String?
   acquisitionSource String?
   lastActiveAt      DateTime @default(now())
   currentScreen     String?
 
-  referralCode    String?  @unique
-  fcmToken        String?
+  referralCode String? @unique
+  fcmToken     String?
 
-  devices         DeviceFingerprint[]
-  ledgerEntries   CoinLedger[]
-  withdrawals     Withdrawal[]
-  fraudLogs       FraudIncident[]
-  userMissions    UserMissions[]
-  userBadges      UserBadges[]
-  shortsSessions  ShortsSessions[]
-  referrals       Referral[]       @relation("ReferrerRelation")
-  referredBy      Referral?        @relation("ReferredRelation")
-  suggestions     RewardSuggestion[]
-  affiliatePurchases AffiliatePurchase[]
+  devices              DeviceFingerprint[]
+  ledgerEntries        CoinLedger[]
+  withdrawals          Withdrawal[]
+  fraudLogs            FraudIncident[]
+  userMissions         UserMissions[]
+  userBadges           UserBadges[]
+  shortsSessions       ShortsSessions[]
+  referrals            Referral[]            @relation("ReferrerRelation")
+  referredBy           Referral?             @relation("ReferredRelation")
+  suggestions          RewardSuggestion[]
+  affiliatePurchases   AffiliatePurchase[]
   offerwallCompletions OfferwallCompletion[]
-  notifications   Notification[]
-  abAllocations   ABTestAllocation[]
-  dailyStats      DailyUserStats[]
+  notifications        Notification[]
+  abAllocations        ABTestAllocation[]
+  dailyStats           DailyUserStats[]
 
-  lastDailyBonus    DateTime?
-  streakFreezes     Int       @default(0)
-  totalCoinsEarned  Int       @default(0)
-  activityEvents    UserActivityEvent[]
+  lastDailyBonus   DateTime?
+  streakFreezes    Int                 @default(0)
+  totalCoinsEarned Int                 @default(0)
+  activityEvents   UserActivityEvent[]
 
   // Lifetime Telemetry Metrics
-  lifetimeScreentimeMin   Int @default(0)
-  lifetimeNewsReads       Int @default(0)
-  lifetimeAdsWatched      Int @default(0)
-  lifetimeShortsWatched   Int @default(0)
-  lifetimeGamesPlayed     Int @default(0)
-  lifetimeOfferwallTasks  Int @default(0)
+  lifetimeScreentimeMin  Int @default(0)
+  lifetimeNewsReads      Int @default(0)
+  lifetimeAdsWatched     Int @default(0)
+  lifetimeShortsWatched  Int @default(0)
+  lifetimeGamesPlayed    Int @default(0)
+  lifetimeOfferwallTasks Int @default(0)
 
   // Admin console (Users page) filters/sorts on all of these at growing
   // scale — without indexes each becomes a sequential scan over the whole
@@ -74,16 +74,16 @@ model User {
 }
 
 model DeviceFingerprint {
-  id              Int      @id @default(autoincrement())
-  userId          Int
-  user            User     @relation(fields: [userId], references: [id])
-  deviceIdHash    String
-  osVersion       String
-  isRooted        Boolean  @default(false)
-  isEmulator      Boolean  @default(false)
-  lastIpAddress   String
-  timezone        String
-  trustScore      Int      @default(100)
+  id            Int     @id @default(autoincrement())
+  userId        Int
+  user          User    @relation(fields: [userId], references: [id])
+  deviceIdHash  String
+  osVersion     String
+  isRooted      Boolean @default(false)
+  isEmulator    Boolean @default(false)
+  lastIpAddress String
+  timezone      String
+  trustScore    Int     @default(100)
 
   // One row per (user, device) pair — NOT a global unique on deviceIdHash
   // alone. The whole point of this table is to catch the same physical
@@ -95,79 +95,79 @@ model DeviceFingerprint {
 }
 
 model CoinLedger {
-  id              Int      @id @default(autoincrement())
-  userId          Int
-  user            User     @relation(fields: [userId], references: [id])
-  amount          Int      // Positive for credit, negative for debit
-  source          String   // e.g., 'OFFERWALL', 'WITHDRAWAL', 'SHORT_WATCH'
-  idempotencyKey  String   @unique
-  sessionId       String
-  deviceId        String?
-  ipHash          String
-  timestamp       DateTime @default(now())
+  id             Int      @id @default(autoincrement())
+  userId         Int
+  user           User     @relation(fields: [userId], references: [id])
+  amount         Int // Positive for credit, negative for debit
+  source         String // e.g., 'OFFERWALL', 'WITHDRAWAL', 'SHORT_WATCH'
+  idempotencyKey String   @unique
+  sessionId      String
+  deviceId       String?
+  ipHash         String
+  timestamp      DateTime @default(now())
 
   @@index([userId, timestamp])
   @@index([userId, source, timestamp])
 }
 
 model Withdrawal {
-  id              Int       @id @default(autoincrement())
+  id              Int          @id @default(autoincrement())
   userId          Int
-  user            User      @relation(fields: [userId], references: [id])
+  user            User         @relation(fields: [userId], references: [id])
   amountCoins     Int
   amountInr       Float
-  status          String    @default("PENDING") // PENDING, AUTO_APPROVED, MANUAL_REVIEW, FRAUD_HOLD, REJECTED, APPROVED, SHIPPED, DELIVERED
-  riskScoreAtTime Int       @default(0)
+  status          String       @default("PENDING") // PENDING, AUTO_APPROVED, MANUAL_REVIEW, FRAUD_HOLD, REJECTED, APPROVED, SHIPPED, DELIVERED
+  riskScoreAtTime Int          @default(0)
   payoutMethod    String
   destinationId   String
   catalogItemId   Int?
   catalogItem     CatalogItem? @relation(fields: [catalogItemId], references: [id])
   catalogCode     CatalogCode?
-  requestedAt     DateTime  @default(now())
+  requestedAt     DateTime     @default(now())
   processedAt     DateTime?
-  createdAt       DateTime  @default(now())
-  
+  createdAt       DateTime     @default(now())
+
   // Physical item fields
   size            String?
   color           String?
   deliveryAddress String?
   mobileNumber    String?
-  
+
   // Tracking
-  trackingId      String?
-  trackingStatus  String?
+  trackingId     String?
+  trackingStatus String?
 
   @@index([userId, status])
   @@index([status, requestedAt])
 }
 
 model FraudIncident {
-  id          Int      @id @default(autoincrement())
-  userId      Int
-  user        User     @relation(fields: [userId], references: [id])
-  reason      String   // e.g., "FAST_CLICKS", "MULTIPLE_ACCOUNTS", "VPN_DETECTED"
-  severity    String   // "LOW", "MEDIUM", "HIGH", "CRITICAL"
-  metadata    String?  // JSON stringified context
-  resolved    Boolean  @default(false)
-  createdAt   DateTime @default(now())
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id])
+  reason    String // e.g., "FAST_CLICKS", "MULTIPLE_ACCOUNTS", "VPN_DETECTED"
+  severity  String // "LOW", "MEDIUM", "HIGH", "CRITICAL"
+  metadata  String? // JSON stringified context
+  resolved  Boolean  @default(false)
+  createdAt DateTime @default(now())
 }
 
 model Missions {
-  id          Int      @id @default(autoincrement())
+  id          Int    @id @default(autoincrement())
   title       String
   description String
   targetCount Int
   rewardXp    Int
   rewardCoins Int
-  type        String   // DAILY, ONETIME
+  type        String // DAILY, ONETIME
 
-  isActive    Boolean   @default(true)
-  activeFrom  DateTime?
-  activeTo    DateTime?
-  iconEmoji   String    @default("🎯")
-  difficulty  String    @default("EASY") // EASY, MEDIUM, HARD
-  tags        String[]  @default([])
-  metricType  String    @default("CUSTOM") // CUSTOM, SCREENTIME_MIN, NEWS_READ, ADS_WATCHED, SHORTS_WATCHED, GAMES_PLAYED, REFERRALS, OFFERWALL
+  isActive   Boolean   @default(true)
+  activeFrom DateTime?
+  activeTo   DateTime?
+  iconEmoji  String    @default("🎯")
+  difficulty String    @default("EASY") // EASY, MEDIUM, HARD
+  tags       String[]  @default([])
+  metricType String    @default("CUSTOM") // CUSTOM, SCREENTIME_MIN, NEWS_READ, ADS_WATCHED, SHORTS_WATCHED, GAMES_PLAYED, REFERRALS, OFFERWALL
 
   userMissions UserMissions[]
 
@@ -178,12 +178,12 @@ model Missions {
 }
 
 model UserMissions {
-  id          Int      @id @default(autoincrement())
+  id          Int       @id @default(autoincrement())
   userId      Int
-  user        User     @relation(fields: [userId], references: [id])
+  user        User      @relation(fields: [userId], references: [id])
   missionId   Int
-  mission     Missions @relation(fields: [missionId], references: [id])
-  progress    Int      @default(0)
+  mission     Missions  @relation(fields: [missionId], references: [id])
+  progress    Int       @default(0)
   completedAt DateTime?
   // Start (00:00 UTC) of the period this progress belongs to. DAILY missions
   // reset when it is older than today; null = legacy row, treated as stale.
@@ -204,17 +204,17 @@ model UserMissions {
 // signature-verified S2S webhook) is independent of this model and stays
 // available for whenever a real network is integrated.
 model OfferwallTask {
-  id          Int      @id @default(autoincrement())
+  id          Int                   @id @default(autoincrement())
   title       String
   description String
   imageUrl    String?
   rewardCoins Int
-  type        String   // INSTALL | SURVEY | VIDEO | SIGNUP | REVIEW | OTHER
-  externalUrl String?  // opened (if set) when the user taps to complete
-  isActive    Boolean  @default(true)
-  sortOrder   Int      @default(0)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  type        String // INSTALL | SURVEY | VIDEO | SIGNUP | REVIEW | OTHER
+  externalUrl String? // opened (if set) when the user taps to complete
+  isActive    Boolean               @default(true)
+  sortOrder   Int                   @default(0)
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
   updatedBy   Int?
   completions OfferwallCompletion[]
 
@@ -231,18 +231,18 @@ model OfferwallCompletion {
   // completion record was for.
   taskId      Int?
   task        OfferwallTask? @relation(fields: [taskId], references: [id], onDelete: SetNull)
-  taskTitle   String         // denormalized snapshot — survives task edits/deletion
-  rewardCoins Int            // snapshotted from task.rewardCoins at completion time
+  taskTitle   String // denormalized snapshot — survives task edits/deletion
+  rewardCoins Int // snapshotted from task.rewardCoins at completion time
   completedAt DateTime       @default(now())
 
   // Completion is self-attested by the client — there is no third-party
   // network verifying it — so claiming a task no longer credits coins on its
   // own. A completion lands as PENDING and only pays out when an operator
   // approves it, mirroring how AffiliatePurchase and Withdrawal already work.
-  status      String         @default("PENDING") // PENDING, CREDITED, REJECTED
-  adminNotes  String?
-  reviewedAt  DateTime?
-  reviewedBy  Int?
+  status     String    @default("PENDING") // PENDING, CREDITED, REJECTED
+  adminNotes String?
+  reviewedAt DateTime?
+  reviewedBy Int?
 
   @@unique([userId, taskId])
   @@index([taskId])
@@ -250,10 +250,10 @@ model OfferwallCompletion {
 }
 
 model Badges {
-  id             Int      @id @default(autoincrement())
+  id             Int     @id @default(autoincrement())
   name           String
   description    String
-  conditionType  String   // e.g., LEVEL, STREAK, COINS
+  conditionType  String // e.g., LEVEL, STREAK, COINS
   conditionValue Int
   imageUrl       String?
 
@@ -261,12 +261,12 @@ model Badges {
 }
 
 model UserBadges {
-  id        Int      @id @default(autoincrement())
-  userId    Int
-  user      User     @relation(fields: [userId], references: [id])
-  badgeId   Int
-  badge     Badges   @relation(fields: [badgeId], references: [id])
-  earnedAt  DateTime @default(now())
+  id       Int      @id @default(autoincrement())
+  userId   Int
+  user     User     @relation(fields: [userId], references: [id])
+  badgeId  Int
+  badge    Badges   @relation(fields: [badgeId], references: [id])
+  earnedAt DateTime @default(now())
 }
 
 model ShortsSessions {
@@ -300,48 +300,48 @@ model YoutubeVideoPool {
 
 // RSS feed sources — admin can add/remove/toggle
 model RssSource {
-  id              Int            @id @default(autoincrement())
-  name            String
-  url             String         @unique
-  categoryId      Int?
-  category        Category?      @relation(fields: [categoryId], references: [id])
-  active          Boolean        @default(true)
+  id               Int           @id @default(autoincrement())
+  name             String
+  url              String        @unique
+  categoryId       Int?
+  category         Category?     @relation(fields: [categoryId], references: [id])
+  active           Boolean       @default(true)
   isDiscoverFilter Boolean       @default(false)
-  imageUrl        String?
-  sortOrder       Int            @default(0)
-  priority        String         @default("NORMAL") // HIGH, NORMAL, LOW
-  refreshInterval Int            @default(300)       // seconds (5 min default)
-  language        String         @default("en")
-  region          String         @default("Global")
-  lastSyncAt      DateTime?
-  lastSyncStatus  String?                            // SUCCESS, FAILED, PARTIAL
-  lastError       String?
-  articleCount    Int            @default(0)
-  addedAt         DateTime       @default(now())
-  updatedAt       DateTime       @default(now()) @updatedAt
-  articles        NewsArticle[]
-  syncLogs        FeedSyncLog[]
+  imageUrl         String?
+  sortOrder        Int           @default(0)
+  priority         String        @default("NORMAL") // HIGH, NORMAL, LOW
+  refreshInterval  Int           @default(300) // seconds (5 min default)
+  language         String        @default("en")
+  region           String        @default("Global")
+  lastSyncAt       DateTime?
+  lastSyncStatus   String? // SUCCESS, FAILED, PARTIAL
+  lastError        String?
+  articleCount     Int           @default(0)
+  addedAt          DateTime      @default(now())
+  updatedAt        DateTime      @default(now()) @updatedAt
+  articles         NewsArticle[]
+  syncLogs         FeedSyncLog[]
 }
 
 // Stored articles from RSS ingestion
 model NewsArticle {
-  id           Int       @id @default(autoincrement())
-  externalId   String    @unique       // MD5 hash of article URL
-  title        String
-  description  String?
-  imageUrl     String?
-  sourceUrl    String                  // Original article link
-  sourceName   String                  // Feed title
-  sourceId     Int
-  source       RssSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
-  categoryId   Int?
-  category     Category? @relation(fields: [categoryId], references: [id])
-  publishedAt  DateTime
-  fetchedAt    DateTime  @default(now())
-  isFeatured   Boolean   @default(false)
-  isHidden     Boolean   @default(false)
-  isPinned     Boolean   @default(false)
-  viewCount    Int       @default(0)
+  id          Int       @id @default(autoincrement())
+  externalId  String    @unique // MD5 hash of article URL
+  title       String
+  description String?
+  imageUrl    String?
+  sourceUrl   String // Original article link
+  sourceName  String // Feed title
+  sourceId    Int
+  source      RssSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  categoryId  Int?
+  category    Category? @relation(fields: [categoryId], references: [id])
+  publishedAt DateTime
+  fetchedAt   DateTime  @default(now())
+  isFeatured  Boolean   @default(false)
+  isHidden    Boolean   @default(false)
+  isPinned    Boolean   @default(false)
+  viewCount   Int       @default(0)
 
   @@index([publishedAt])
   @@index([sourceId])
@@ -352,16 +352,16 @@ model NewsArticle {
 
 // Categories for Discover tabs
 model Category {
-  id        Int            @id @default(autoincrement())
-  name      String         @unique
-  icon      String         @default("📰")
-  imageUrl  String?
-  sortOrder Int            @default(0)
-  active    Boolean        @default(true)
-  isDiscoverFilter Boolean @default(false)
-  sources   RssSource[]
-  articles  NewsArticle[]
-  youtubeVideos YoutubeVideoPool[]
+  id                Int                @id @default(autoincrement())
+  name              String             @unique
+  icon              String             @default("📰")
+  imageUrl          String?
+  sortOrder         Int                @default(0)
+  active            Boolean            @default(true)
+  isDiscoverFilter  Boolean            @default(false)
+  sources           RssSource[]
+  articles          NewsArticle[]
+  youtubeVideos     YoutubeVideoPool[]
   youtubeImportLogs YoutubeImportLog[]
 }
 
@@ -375,7 +375,7 @@ model YoutubeImportLog {
   addedCount        Int       @default(0)
   duplicatesSkipped Int       @default(0)
   invalidSkipped    Int       @default(0)
-  status            String    // SUCCESS, PARTIAL, FAILED
+  status            String // SUCCESS, PARTIAL, FAILED
   error             String?
   startedAt         DateTime  @default(now())
   completedAt       DateTime?
@@ -390,7 +390,7 @@ model FeedSyncLog {
   id              Int       @id @default(autoincrement())
   sourceId        Int
   source          RssSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
-  status          String                // SUCCESS, FAILED, PARTIAL
+  status          String // SUCCESS, FAILED, PARTIAL
   articlesFetched Int       @default(0)
   articlesNew     Int       @default(0)
   imagesFetched   Int       @default(0)
@@ -413,43 +413,43 @@ model AppConfig {
 
 // Referral system
 model Referral {
-  id            Int      @id @default(autoincrement())
-  referrerId    Int
-  referrer      User     @relation("ReferrerRelation", fields: [referrerId], references: [id])
-  referredId    Int      @unique
-  referred      User     @relation("ReferredRelation", fields: [referredId], references: [id])
-  referralCode  String
-  tier          Int      @default(1)   // 1, 2, or 3 (escalates with activity)
-  createdAt     DateTime @default(now())
+  id           Int      @id @default(autoincrement())
+  referrerId   Int
+  referrer     User     @relation("ReferrerRelation", fields: [referrerId], references: [id])
+  referredId   Int      @unique
+  referred     User     @relation("ReferredRelation", fields: [referredId], references: [id])
+  referralCode String
+  tier         Int      @default(1) // 1, 2, or 3 (escalates with activity)
+  createdAt    DateTime @default(now())
 }
 
 // Withdrawal catalog items (managed by admin)
 model CatalogItem {
-  id          Int      @id @default(autoincrement())
+  id          Int           @id @default(autoincrement())
   name        String
   description String?
   imageUrl    String?
-  type        String   // UPI, VOUCHER, PHYSICAL, CUSTOM
+  type        String // UPI, VOUCHER, PHYSICAL, CUSTOM
   coinCost    Int
   inrValue    Float
-  active      Boolean  @default(true)
-  stock       Int      @default(-1)   // -1 = unlimited
-  createdAt   DateTime @default(now())
+  active      Boolean       @default(true)
+  stock       Int           @default(-1) // -1 = unlimited
+  createdAt   DateTime      @default(now())
   codes       CatalogCode[]
   withdrawals Withdrawal[]
 }
 
 model CatalogCode {
-  id            Int       @id @default(autoincrement())
+  id            Int         @id @default(autoincrement())
   catalogItemId Int
   catalogItem   CatalogItem @relation(fields: [catalogItemId], references: [id], onDelete: Cascade)
   code          String
   serialNumber  String?
-  status        String    @default("AVAILABLE") // AVAILABLE, RESERVED, ISSUED, VOID
+  status        String      @default("AVAILABLE") // AVAILABLE, RESERVED, ISSUED, VOID
   note          String?
-  withdrawalId  Int?      @unique
+  withdrawalId  Int?        @unique
   withdrawal    Withdrawal? @relation(fields: [withdrawalId], references: [id])
-  createdAt     DateTime  @default(now())
+  createdAt     DateTime    @default(now())
   issuedAt      DateTime?
 
   @@unique([catalogItemId, code])
@@ -459,21 +459,21 @@ model CatalogCode {
 // Affiliate marketplace: admin-curated Amazon/Flipkart-style product catalog.
 // VIB is deferred, not auto-credited on click — see AffiliatePurchase.
 model AffiliateProduct {
-  id           Int      @id @default(autoincrement())
+  id           Int                 @id @default(autoincrement())
   title        String
   description  String?
   imageUrl     String
-  price        Float          // display price shown in the app (INR)
-  vibReward    Int            // VIB coins earned once admin confirms the purchase
-  affiliateUrl String         // outbound Amazon/Flipkart link
-  platform     String         // "AMAZON" | "FLIPKART" | "OTHER" (free string, like CoinLedger.source)
-  category     String         // admin free-text, e.g. "Electronics"
-  section      String   @default("GENERAL") // "FEATURED" | "TRENDING" | "DEALS" | "GENERAL" — drives which shelf/layout it appears in
-  clickCount   Int      @default(0)
-  isActive     Boolean  @default(true)
-  sortOrder    Int      @default(0)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  price        Float // display price shown in the app (INR)
+  vibReward    Int // VIB coins earned once admin confirms the purchase
+  affiliateUrl String // outbound Amazon/Flipkart link
+  platform     String // "AMAZON" | "FLIPKART" | "OTHER" (free string, like CoinLedger.source)
+  category     String // admin free-text, e.g. "Electronics"
+  section      String              @default("GENERAL") // "FEATURED" | "TRENDING" | "DEALS" | "GENERAL" — drives which shelf/layout it appears in
+  clickCount   Int                 @default(0)
+  isActive     Boolean             @default(true)
+  sortOrder    Int                 @default(0)
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
   updatedBy    Int?
   purchases    AffiliatePurchase[]
 
@@ -483,8 +483,8 @@ model AffiliateProduct {
 model AffiliateBanner {
   id        Int      @id @default(autoincrement())
   imageUrl  String
-  linkType  String   // "PRODUCT" | "CATEGORY" | "URL"
-  linkValue String   // productId / category name / raw URL, depending on linkType
+  linkType  String // "PRODUCT" | "CATEGORY" | "URL"
+  linkValue String // productId / category name / raw URL, depending on linkType
   isActive  Boolean  @default(true)
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
@@ -497,18 +497,18 @@ model AffiliateBanner {
 // VIB is credited manually by an admin after checking their own affiliate
 // dashboard for a real conversion, not automatically on click.
 model AffiliatePurchase {
-  id           Int       @id @default(autoincrement())
+  id           Int               @id @default(autoincrement())
   userId       Int
-  user         User      @relation(fields: [userId], references: [id])
+  user         User              @relation(fields: [userId], references: [id])
   productId    Int?
   product      AffiliateProduct? @relation(fields: [productId], references: [id])
-  productTitle String            // denormalized snapshot — survives product edits/deletion
-  vibReward    Int               // snapshotted from product.vibReward at click time; admin-editable before crediting
-  amount       Float?            // actual purchase amount, admin-entered after checking their affiliate dashboard
-  status       String   @default("PENDING") // "PENDING" | "CONFIRMED" | "CREDITED" | "REJECTED"
-  clickedAt    DateTime @default(now())
+  productTitle String // denormalized snapshot — survives product edits/deletion
+  vibReward    Int // snapshotted from product.vibReward at click time; admin-editable before crediting
+  amount       Float? // actual purchase amount, admin-entered after checking their affiliate dashboard
+  status       String            @default("PENDING") // "PENDING" | "CONFIRMED" | "CREDITED" | "REJECTED"
+  clickedAt    DateTime          @default(now())
   creditedAt   DateTime?
-  creditedBy   Int?              // admin user id
+  creditedBy   Int? // admin user id
   adminNotes   String?
 
   @@index([userId, clickedAt])
@@ -522,20 +522,20 @@ model RewardSuggestion {
   user      User     @relation(fields: [userId], references: [id])
   message   String
   upvotes   Int      @default(0)
-  status    String   @default("PENDING")  // PENDING, REVIEWED, ADDED
+  status    String   @default("PENDING") // PENDING, REVIEWED, ADDED
   createdAt DateTime @default(now())
 }
 
 // Notification log
 model Notification {
-  id        Int      @id @default(autoincrement())
-  userId    Int
-  user      User     @relation(fields: [userId], references: [id])
-  title     String
-  body      String
-  type      String   // STREAK, REWARD, MISSION, REFERRAL, SYSTEM
-  read      Boolean  @default(false)
-  sentAt    DateTime @default(now())
+  id     Int      @id @default(autoincrement())
+  userId Int
+  user   User     @relation(fields: [userId], references: [id])
+  title  String
+  body   String
+  type   String // STREAK, REWARD, MISSION, REFERRAL, SYSTEM
+  read   Boolean  @default(false)
+  sentAt DateTime @default(now())
 }
 
 // Security Operations Center Audit Logs
@@ -549,55 +549,55 @@ model AuditLog {
 
 // A/B Testing System
 model ABTest {
-  id          Int      @id @default(autoincrement())
-  name        String   @unique
+  id          Int                @id @default(autoincrement())
+  name        String             @unique
   description String?
-  isActive    Boolean  @default(true)
-  variants    String   // JSON string of variants, e.g. ["A", "B"]
+  isActive    Boolean            @default(true)
+  variants    String // JSON string of variants, e.g. ["A", "B"]
   allocations ABTestAllocation[]
 }
 
 model ABTestAllocation {
-  id        Int      @id @default(autoincrement())
-  userId    Int
-  testId    Int
-  variant   String
-  user      User     @relation(fields: [userId], references: [id])
-  test      ABTest   @relation(fields: [testId], references: [id])
-  
+  id      Int    @id @default(autoincrement())
+  userId  Int
+  testId  Int
+  variant String
+  user    User   @relation(fields: [userId], references: [id])
+  test    ABTest @relation(fields: [testId], references: [id])
+
   @@unique([userId, testId])
 }
 
 model DailyUserStats {
-  id            Int      @id @default(autoincrement())
-  userId        Int
-  user          User     @relation(fields: [userId], references: [id])
-  date          DateTime
-  coinsEarned   Int      @default(0)
-  adsWatched    Int      @default(0)
-  sessionCount  Int      @default(0)
+  id           Int      @id @default(autoincrement())
+  userId       Int
+  user         User     @relation(fields: [userId], references: [id])
+  date         DateTime
+  coinsEarned  Int      @default(0)
+  adsWatched   Int      @default(0)
+  sessionCount Int      @default(0)
 
   @@unique([userId, date])
   @@index([date])
 }
 
 model UserActivityEvent {
-  id               Int      @id @default(autoincrement())
-  userId           Int
-  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  eventType        String   @default("HEARTBEAT")
-  currentScreen    String?
-  sessionDurationSec Int    @default(0)
-  appVersion       String?
-  appVersionNumber String?
-  platform         String?
-  deviceType       String?
-  deviceId         String?
-  timezone         String?
-  traceId          String?
-  ipAddress        String?
-  metadata         Json?
-  createdAt        DateTime @default(now())
+  id                 Int      @id @default(autoincrement())
+  userId             Int
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventType          String   @default("HEARTBEAT")
+  currentScreen      String?
+  sessionDurationSec Int      @default(0)
+  appVersion         String?
+  appVersionNumber   String?
+  platform           String?
+  deviceType         String?
+  deviceId           String?
+  timezone           String?
+  traceId            String?
+  ipAddress          String?
+  metadata           Json?
+  createdAt          DateTime @default(now())
 
   @@index([userId, createdAt])
   @@index([eventType, createdAt])
@@ -608,26 +608,26 @@ model UserActivityEvent {
 // ─────────────────────────────────────────────────────────
 
 model AdPlacement {
-  id              Int      @id @default(autoincrement())
-  key             String   @unique
-  screen          String   // DISCOVER, SHORTS, HOME, WALLET, GAMES, ARTICLE_DETAIL, GLOBAL
-  adFormat        String   // REWARDED, REWARDED_INTERSTITIAL, BANNER, NATIVE, INTERSTITIAL
-  enabled         Boolean  @default(true)
+  id       Int     @id @default(autoincrement())
+  key      String  @unique
+  screen   String // DISCOVER, SHORTS, HOME, WALLET, GAMES, ARTICLE_DETAIL, GLOBAL
+  adFormat String // REWARDED, REWARDED_INTERSTITIAL, BANNER, NATIVE, INTERSTITIAL
+  enabled  Boolean @default(true)
 
-  intervalMin     Int      @default(3)
-  intervalMax     Int      @default(6)
-  cooldownSeconds Int      @default(45)
+  intervalMin     Int @default(3)
+  intervalMax     Int @default(6)
+  cooldownSeconds Int @default(45)
 
-  maxPerSession      Int   @default(8)
-  skipFirstNActions  Int   @default(2)
+  maxPerSession     Int @default(8)
+  skipFirstNActions Int @default(2)
 
-  adUnitKey       String   // maps to AD_UNITS object key
-  titleKey        String?
-  descriptionKey  String?
-  ctaLabelKey     String?
+  adUnitKey      String // maps to AD_UNITS object key
+  titleKey       String?
+  descriptionKey String?
+  ctaLabelKey    String?
 
-  updatedAt       DateTime @updatedAt
-  updatedBy       Int?
+  updatedAt DateTime @updatedAt
+  updatedBy Int?
 
   @@index([screen])
 }
@@ -668,7 +668,7 @@ model DailyCapPolicy {
 model ContentString {
   id          Int      @id @default(autoincrement())
   key         String   @unique
-  screen      String   // HOME, AUTH, SPLASH, DISCOVER, SHORTS, WALLET, EARN, GAMES, GLOBAL
+  screen      String // HOME, AUTH, SPLASH, DISCOVER, SHORTS, WALLET, EARN, GAMES, GLOBAL
   value       String   @db.Text
   description String?
   variant     String?
@@ -687,7 +687,7 @@ model ContentString {
 model FeatureFlag {
   id             Int      @id @default(autoincrement())
   key            String   @unique
-  category       String   // HAPTICS, ANIMATION, EXPERIMENTAL, KILL_SWITCH
+  category       String // HAPTICS, ANIMATION, EXPERIMENTAL, KILL_SWITCH
   enabled        Boolean  @default(true)
   rolloutPercent Int      @default(100)
   description    String?
@@ -701,7 +701,7 @@ model FeatureFlag {
 
 model ScreenSection {
   id            Int      @id @default(autoincrement())
-  screen        String   // HOME, EARN, WALLET
+  screen        String // HOME, EARN, WALLET
   sectionKey    String
   enabled       Boolean  @default(true)
   sortOrder     Int      @default(0)
@@ -720,8 +720,8 @@ model AdEvent {
   id           Int      @id @default(autoincrement())
   userId       Int
   placementKey String
-  adType       String   // REWARDED, REWARDED_INTERSTITIAL, REWARDED_DISCOVER, etc.
-  eventType    String   // REQUESTED, LOADED, FAILED_TO_LOAD, SHOWN, CLICKED, EARNED_REWARD, DISMISSED, ABANDONED
+  adType       String // REWARDED, REWARDED_INTERSTITIAL, REWARDED_DISCOVER, etc.
+  eventType    String // REQUESTED, LOADED, FAILED_TO_LOAD, SHOWN, CLICKED, EARNED_REWARD, DISMISSED, ABANDONED
   screen       String
   sessionId    String
   errorCode    String?
@@ -735,3 +735,58 @@ model AdEvent {
   @@index([timestamp])
 }
 
+// ---------------------------------------------------------------------------
+// Games catalog (admin-managed). Games are either STATIC (shipped on the
+// games static site, e.g. https://games-9up.pages.dev/<slug>/) or UPLOADED
+// (a zip uploaded from the admin panel, unpacked into object storage under
+// games/<slug>/v<version>/ and served without redeploying anything).
+// ---------------------------------------------------------------------------
+model Game {
+  id               Int         @id @default(autoincrement())
+  slug             String      @unique
+  title            String
+  subtitle         String      @default("Arcade")
+  accent           String      @default("#FFD700")
+  iconName         String      @default("Gamepad2")
+  orientation      String      @default("portrait") // portrait | landscape
+  source           String      @default("STATIC") // STATIC | UPLOADED
+  // Absolute URL of the game's index page.
+  entryUrl         String
+  thumbnailUrl     String?
+  // Storage key of an admin-uploaded thumbnail (null when it's a static-site path).
+  thumbnailKey     String?
+  enabled          Boolean     @default(true)
+  sortOrder        Int         @default(0)
+  // Bumped on every package upload; uploaded files live under v<version>/.
+  version          Int         @default(1)
+  // Audio slots the game's code triggers (ReelGames.sfx), e.g. ["jump","score"].
+  audioSlots       Json        @default("[]")
+  // Sound keys the game loads itself (Phaser load.audio keys) that an admin
+  // upload can replace.
+  builtinAudioKeys Json        @default("[]")
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+  audio            GameAudio[]
+
+  @@index([enabled, sortOrder])
+}
+
+model GameAudio {
+  id           Int      @id @default(autoincrement())
+  gameId       Int
+  // "music", an sfx slot ("jump", "score", "gameover", ...) or
+  // "builtin:<key>" to replace one of the game's own sounds.
+  slot         String
+  url          String
+  storageKey   String
+  mimeType     String
+  sizeBytes    Int
+  volume       Float    @default(1)
+  loop         Boolean  @default(false)
+  originalName String?
+  updatedAt    DateTime @updatedAt
+  createdAt    DateTime @default(now())
+  game         Game     @relation(fields: [gameId], references: [id], onDelete: Cascade)
+
+  @@unique([gameId, slot])
+}

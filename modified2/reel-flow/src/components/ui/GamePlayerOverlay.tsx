@@ -14,7 +14,7 @@ import { useAdUnitId } from '../../hooks/useAdUnitId';
 import { useAppStore } from '../../store/useAppStore';
 import { levelFromXp, useGameStatsStore } from '../../store/useGameStatsStore';
 import { reportAdEvent } from '../../api/config';
-import { Game, GAME_ORIGIN, gameUrl, thumbnailUrl } from '../../api/games';
+import { Game, gameOrigin, gameUrl, thumbnailUrl } from '../../api/games';
 import { GAMES_METADATA } from '../../api/games_metadata';
 import { triggerHaptic } from '../../utils/haptics';
 
@@ -72,7 +72,9 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
   const { config: gameOverPlacement, canShow: canShowGameOver, recordShown: recordGameOverShown } = useAdPlacement('game_over_interstitial');
   const gameOverAdUnitId = useAdUnitId(gameOverPlacement?.adUnitKey ?? 'GAME_COMPLETION', TestIds.INTERSTITIAL);
 
-  const orientation = selectedGame ? (GAMES_METADATA[selectedGame.id]?.orientation ?? selectedGame.orientation ?? 'portrait') : 'portrait';
+  // Admin catalog value first; bundled metadata covers games cached before
+  // the catalog carried orientation.
+  const orientation = selectedGame ? (selectedGame.orientation ?? GAMES_METADATA[selectedGame.id]?.orientation ?? 'portrait') : 'portrait';
   const exitCountRef = useRef(0);
   // Guards against a rapid double-tap on the back button firing two
   // concurrent exit/ad flows: isAdPlaying only updates on the *next* render,
@@ -372,7 +374,15 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
   if (!selectedGame) return null;
 
   const progress = levelFromXp(xp);
-  const injectedBefore = `window.__REEL_APP__ = ${JSON.stringify({ muted })}; true;`;
+  // Sound setting, game id and the admin-managed audio for this game, read by
+  // the games runtime (games/sdk/reelgames.js) before any game script runs.
+  // `<` is escaped so a URL can't close the script context.
+  const injectedBefore = `window.__REEL_APP__ = ${JSON.stringify({
+    muted,
+    gameId: selectedGame.id,
+    audio: selectedGame.audio ?? null,
+  }).replace(/</g, '\\u003c')}; true;`;
+  const origin = gameOrigin(selectedGame);
 
   return (
     <View style={styles.playerRoot}>
@@ -404,10 +414,10 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
             // origin: a game (or an ad script inside one) could otherwise
             // redirect this in-app WebView to any site. Other links open in
             // the system browser instead.
-            originWhitelist={[GAME_ORIGIN]}
+            originWhitelist={[origin]}
             setSupportMultipleWindows={false}
             onShouldStartLoadWithRequest={(request) => {
-              if (request.url.startsWith(GAME_ORIGIN) || request.url === 'about:blank') return true;
+              if (request.url.startsWith(origin) || request.url === 'about:blank') return true;
               if (/^https?:\/\//.test(request.url) && request.isTopFrame !== false) {
                 Linking.openURL(request.url).catch(() => undefined);
               }

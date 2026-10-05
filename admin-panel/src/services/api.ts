@@ -221,3 +221,22 @@ export const getOfferwallCompletions = (params?: { taskId?: number; status?: str
 // and pay nothing until approved here. See routes/offerwall.ts.
 export const reviewOfferwallCompletion = (id: number, action: 'APPROVE' | 'REJECT', adminNotes?: string) =>
   api.post(`/admin/offerwall/completions/${id}/review`, { action, adminNotes });
+
+// --- Games catalog: packages, metadata, thumbnails, per-game audio ---
+export const getGames = () => api.get('/admin/games');
+export const createGame = (form: FormData, onProgress?: (pct: number) => void) =>
+  api.post('/admin/games', form, {
+    onUploadProgress: (e) => onProgress?.(e.total ? Math.round((e.loaded / e.total) * 100) : 0),
+  });
+export const replaceGamePackage = (id: number, form: FormData, onProgress?: (pct: number) => void) =>
+  api.post(`/admin/games/${id}/package`, form, {
+    onUploadProgress: (e) => onProgress?.(e.total ? Math.round((e.loaded / e.total) * 100) : 0),
+  });
+export const updateGame = (id: number, data: any) => api.put(`/admin/games/${id}`, data);
+export const deleteGame = (id: number) => api.delete(`/admin/games/${id}`);
+export const uploadGameThumbnail = (id: number, form: FormData) => api.post(`/admin/games/${id}/thumbnail`, form);
+export const uploadGameAudio = (id: number, slot: string, form: FormData) =>
+  api.put(`/admin/games/${id}/audio/${encodeURIComponent(slot)}`, form);
+export const updateGameAudio = (id: number, slot: string, data: { volume?: number; loop?: boolean }) =>
+  api.patch(`/admin/games/${id}/audio/${encodeURIComponent(slot)}`, data);
+export const deleteGameAudio = (id: number, slot: string) => api.delete(`/admin/games/${id}/audio/${encodeURIComponent(slot)}`);
