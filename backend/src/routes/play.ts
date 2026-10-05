@@ -17,7 +17,7 @@ const router = Router();
 
 const ALLOWED_PREFIXES = ['games/', 'audio/'];
 
-router.get('/*', async (req: Request, res: Response) => {
+router.get('/{*path}', async (req: Request, res: Response) => {
   let key: string;
   try {
     key = normalizeKey(decodeURIComponent(req.path.replace(/^\/+/, '')));
