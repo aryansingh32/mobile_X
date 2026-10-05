@@ -1,5 +1,6 @@
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
+import { applyServerBalance } from '../utils/rewardSync';
 import React, { useState, useRef, useEffect } from 'react';
 import { Animated, View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl, Share, Image, Linking } from 'react-native';
 import { MOTION } from '../constants/theme';
@@ -23,7 +24,7 @@ import { PendingRewardsStrip } from '../components/ui/PendingRewardsStrip';
 
 export const RewardsScreen = React.memo(({ isFocused = true }: { isFocused?: boolean }) => {
   const insets = useSafeAreaInsets();
-  const storeEnabled = useFeatureFlag('affiliate_store_enabled', false);
+  const storeEnabled = useFeatureFlag('affiliate_store_enabled', true);
 
   // Same zero-animation gap as Wallet — the other main tab in the core
   // "earn" loop had no mount-in treatment at all.
@@ -37,7 +38,10 @@ export const RewardsScreen = React.memo(({ isFocused = true }: { isFocused?: boo
   }, [headerFade, headerY]);
 
   const mountedRef = React.useRef(true);
-  React.useEffect(() => { return () => { mountedRef.current = false; } }, []);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   // dailyBonusAvailable only flips to false in the store *after* the claim
   // request resolves, so a rapid double-tap on "Claim" before that render
   // lands would otherwise pass the disabled-button check twice.
@@ -164,7 +168,7 @@ export const RewardsScreen = React.memo(({ isFocused = true }: { isFocused?: boo
         result.coinsEarned ? 'success' : 'info',
       );
       const profile = await getProfile().catch(() => null);
-      if (profile?.coins !== undefined) setBalance(profile.coins);
+      if (typeof profile?.coins === 'number') applyServerBalance(profile.coins);
       await loadData().catch(() => {});
     } catch (err: any) {
       showToast(err?.response?.data?.error || 'This task could not be completed.', 'error');
@@ -307,7 +311,7 @@ export const RewardsScreen = React.memo(({ isFocused = true }: { isFocused?: boo
                 <View style={styles.taskAction}>
                   <View style={styles.rewardBadge}>
                     <Text style={styles.rewardText}>+{task.rewardCoins}</Text>
-                    <VIBIcon size={12} style={{ marginLeft: 2 }} animated />
+                    <VIBIcon size={12} style={{ marginLeft: 2 }} />
                   </View>
                   <TouchableOpacity
                     style={[styles.startButton, busyTaskId === task.id && styles.buttonDisabled]}

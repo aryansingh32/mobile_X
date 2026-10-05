@@ -170,6 +170,7 @@ async function seedAdPlacements() {
 async function seedFeatureFlags() {
   const flags = [
     { key: 'haptics_enabled', category: 'HAPTICS', enabled: true, description: 'Master switch for all haptic feedback app-wide' },
+    { key: 'affiliate_store_enabled', category: 'KILL_SWITCH', enabled: true, description: 'Affiliate Store: Shop tab in Earn and the Store section on Home' },
     { key: 'haptics_ad_reward', category: 'HAPTICS', enabled: true, description: 'Haptic on successful ad reward' },
     { key: 'haptics_navigation', category: 'HAPTICS', enabled: true, description: 'Haptic on tab switches' },
     { key: 'coin_rain_enabled', category: 'ANIMATION', enabled: true, description: 'Particle celebration on coin reward' },

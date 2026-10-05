@@ -107,6 +107,8 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
   const [coinRain, setCoinRain] = useState({ visible: false, amount: 0 });
   const [loadingAdId, setLoadingAdId] = useState<string | null>(null);
   const [shatteringAdId, setShatteringAdId] = useState<string | null>(null);
+  // Ad cards whose ad has already run (each card shows one ad).
+  const usedAdCardIdsRef = useRef<Set<string>>(new Set());
   const [deviceId, setDeviceId] = useState<string | null>(null);
   const itemsSinceLastAd = useRef(0);
   // Client-side seen video tracking — prevents same videos from reshowing this session
@@ -139,9 +141,17 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
   // Intercept app state to cancel ad rewards if backgrounded mid-ad
   const appStateRef = useRef(AppState.currentState);
   const adAbortedRef = useRef(false);
+  // Ad card to remove as soon as the app is visible again after its reward;
+  // the SDK's CLOSED event arrives a couple of seconds later.
+  const exitAfterAdRef = useRef<string | null>(null);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && exitAfterAdRef.current) {
+        setLoadingAdId(null);
+        setShatteringAdId(exitAfterAdRef.current);
+        exitAfterAdRef.current = null;
+      }
       if (isAdPlaying && state === 'background') {
         adAbortedRef.current = true;
       }
@@ -410,7 +420,8 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
       setCoinRain({ visible: true, amount: coins });
       triggerHaptic('success', 'haptics_ad_reward');
       reportAdEvent({ placementKey, adType, eventType: 'EARNED_REWARD', screen: 'SHORTS', sessionId });
-      scheduleBalanceResync();
+      scheduleBalanceResync(coins);
+      exitAfterAdRef.current = adCardId;
     });
 
     const unsubscribeClosed = ad.addAdEventListener(AdEventType.CLOSED, () => {
@@ -420,6 +431,7 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
       setAdPlaying(false);
       triggerPostAdLockout();
       finish();
+      exitAfterAdRef.current = null;
       setLoadingAdId(null);
       setShatteringAdId(adCardId);
       // Pre-load next ad immediately after close
@@ -494,13 +506,14 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
   };
 
   const handleVideoOptInTrigger = (adCardId: string) => {
-    if (!adUnitVideo || !canWatchAd() || isAdPlaying) return;
+    if (!adUnitVideo || !canWatchAd() || isAdPlaying || usedAdCardIdsRef.current.has(adCardId)) return;
     if (isAdPenalized()) {
       triggerHaptic('warning');
       Alert.alert('Slow down a bit', formatAdPenaltyMessage(getAdPenaltyRemainingSeconds()));
       return;
     }
 
+    usedAdCardIdsRef.current.add(adCardId);
     setAdPlaying(true);
     setLoadingAdId(adCardId);
     adAbortedRef.current = false;
@@ -701,11 +714,13 @@ export const ShortsFeed = React.memo(function ShortsFeed({ startVideoId, onVideo
             <View style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 120 }]} pointerEvents="box-none">
               <Animated.View style={{ transform: [{ scale: optInScale }] }}>
                 <Pressable
-                  style={[styles.optInButton, (uiLocked || loadingAdId === item.id) && { opacity: 0.5, backgroundColor: '#333' }]}
+                  style={[styles.optInButton, (uiLocked || loadingAdId === item.id || shatteringAdId === item.id) && { opacity: 0.5, backgroundColor: '#333' }]}
                   onPress={() => videoOptInTriggerRef.current(item.id)}
                   onPressIn={onOptInPressIn}
                   onPressOut={onOptInPressOut}
-                  disabled={uiLocked || isAdPlaying || loadingAdId === item.id}
+                  // Locked while the card animates out after its ad, so a
+                  // second tap can't replay the ad.
+                  disabled={uiLocked || isAdPlaying || loadingAdId === item.id || shatteringAdId === item.id}
                 >
                   {loadingAdId === item.id ? (
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>

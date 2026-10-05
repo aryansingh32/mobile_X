@@ -194,7 +194,7 @@ export const BUNDLED_DEFAULT_CONFIG: RemoteConfigPayload = {
     'wallet.withdraw_btn': 'Withdraw Funds',
     'discover.sponsored_tag': 'Sponsored Content',
     'home.missions.title': "Today's Missions",
-    'home.missions.empty': 'New missions arrive at midnight.',
+    'home.missions.empty': 'New missions arrive tomorrow.',
     'home.games.title': 'Play Games',
     'home.games.subtitle': 'Fast HTML5 arcade games',
     'home.referral.title': 'Invite & Earn',
@@ -213,7 +213,7 @@ export const BUNDLED_DEFAULT_CONFIG: RemoteConfigPayload = {
     // Nav interstitials enabled by default
     nav_ads_enabled: true,
     maintenance_mode: false,
-    affiliate_store_enabled: false,
+    affiliate_store_enabled: true,
   },
   screenSections: {
     HOME: [

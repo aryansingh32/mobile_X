@@ -30,7 +30,7 @@ import { GameGridCard } from '../components/ui/GameGridCard';
 import { RewardedAdEventType, AdEventType, TestIds } from 'react-native-google-mobile-ads';
 import { buildRewardedAd, preloadRewardedAd as preloadRewarded, AD_LOAD_TIMEOUT_MS } from '../utils/rewardedAd';
 import { loadAdWhenReady } from '../utils/adSdk';
-import { scheduleBalanceResync } from '../utils/rewardSync';
+import { applyServerBalance, scheduleBalanceResync } from '../utils/rewardSync';
 import { useAdPlacement, isAdPenalized, getAdPenaltyRemainingSeconds } from '../hooks/useAdPlacement';
 import { useAdUnitId } from '../hooks/useAdUnitId';
 import { reportAdEvent } from '../api/config';
@@ -183,7 +183,7 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
 
   const { showToast } = useToast();
 
-  const storeEnabled = useFeatureFlag('affiliate_store_enabled', false);
+  const storeEnabled = useFeatureFlag('affiliate_store_enabled', true);
   const [storeProducts, setStoreProducts] = useState<AffiliateProduct[]>([]);
   useEffect(() => {
     if (!storeEnabled) return;
@@ -320,7 +320,7 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
           screen: 'HOME',
           sessionId,
         });
-        scheduleBalanceResync();
+        scheduleBalanceResync(rewardedCoinAmount);
       });
       const u3 = ad.addAdEventListener(AdEventType.CLOSED, () => {
         settled = true;
@@ -370,7 +370,7 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
   };
 
   const walletBalanceLabel = useContent('wallet.balance_label', 'Current Balance');
-  const emptyMissionsText = useContent('home.missions.empty', 'New missions arrive at midnight.');
+  const emptyMissionsText = useContent('home.missions.empty', 'New missions arrive tomorrow.');
   const gamesTitle = useContent('home.games.title', 'Play Games');
   const gamesSubtitle = useContent('home.games.subtitle', 'Fast HTML5 arcade games');
   const referralTitle = useContent('home.referral.title', 'Invite & Earn');
@@ -382,7 +382,7 @@ export const HomeScreen = React.memo(React.forwardRef<HomeScreenHandle, HomeScre
     dailyMissions: any,
     fetchedGames: any,
   ) => {
-    setBalance(profile?.coins ?? 0);
+    applyServerBalance(profile?.coins ?? 0);
     setXp(profile?.xp ?? 0);
     setLevel(profile?.level ?? 1);
     setStreak(profile?.streak ?? 0);

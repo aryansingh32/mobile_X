@@ -26,6 +26,11 @@ const CoinRain = ({ visible, amount, onComplete }: CoinRainProps) => {
   );
   const particleAnims = useRef(particles.map(() => new Animated.Value(0))).current;
   const badgeAnim = useRef(new Animated.Value(0)).current;
+  // Callers pass an inline onComplete, a new function every render. With it
+  // in the effect's deps, any parent re-render during the animation restarted
+  // it and reset the hide timer, so on busy screens (Wallet) it looped forever.
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
 
   useEffect(() => {
     if (!visible) return;
@@ -53,11 +58,11 @@ const CoinRain = ({ visible, amount, onComplete }: CoinRainProps) => {
 
     const timer = setTimeout(() => {
       setRendered(false);
-      onComplete?.();
+      onCompleteRef.current?.();
     }, 1200);
 
     return () => clearTimeout(timer);
-  }, [badgeAnim, onComplete, particleAnims, particles, visible]);
+  }, [badgeAnim, particleAnims, particles, visible]);
 
   if (!rendered) return null;
 

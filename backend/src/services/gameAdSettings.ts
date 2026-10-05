@@ -71,11 +71,21 @@ export const gameSettingsFrom = (rows: { key: string; value: string }[]): GameSe
   return out;
 };
 
-/** Creates any missing placement / reward-rule rows with the defaults. */
+/**
+ * Flags the app reads that admins must be able to toggle. The admin panel can
+ * only edit existing flag rows, so a flag that was never seeded is invisible
+ * there (the affiliate store stayed hidden with no way to turn it on).
+ */
+const REQUIRED_FEATURE_FLAGS = [
+  { key: 'affiliate_store_enabled', category: 'KILL_SWITCH', enabled: true, description: 'Affiliate Store: Shop tab in Earn and the Store section on Home' },
+];
+
+/** Creates any missing placement / reward-rule / flag rows with the defaults. */
 export const ensureGameAdConfig = async (): Promise<boolean> => {
-  const [placements, rule] = await prisma.$transaction([
+  const [placements, rule, flags] = await prisma.$transaction([
     prisma.adPlacement.createMany({ data: GAME_PLACEMENT_DEFAULTS.map((p) => ({ ...p })), skipDuplicates: true }),
     prisma.adRewardRule.createMany({ data: [GAME_CONTINUE_RULE_DEFAULT], skipDuplicates: true }),
+    prisma.featureFlag.createMany({ data: REQUIRED_FEATURE_FLAGS, skipDuplicates: true }),
   ]);
-  return placements.count + rule.count > 0;
+  return placements.count + rule.count + flags.count > 0;
 };

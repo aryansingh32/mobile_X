@@ -374,7 +374,7 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
         if (paysCoins) {
           updateBalance(coins);
           incrementAdCount();
-          scheduleBalanceResync();
+          scheduleBalanceResync(coins);
           showToast(`+${coins} VIB`, 'Run continued');
         }
       } else {

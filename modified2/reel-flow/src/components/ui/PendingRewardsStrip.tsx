@@ -36,7 +36,10 @@ export const PendingRewardsStrip: React.FC<{
   pendingCoins: number;
   emptyHint?: string;
   caption: string;
-}> = ({ rows, pendingCoins, emptyHint, caption }) => {
+  title?: string;
+  /** Label for PENDING rows (default "In review"). */
+  pendingLabel?: string;
+}> = ({ rows, pendingCoins, emptyHint, caption, title = 'Awaiting review', pendingLabel }) => {
   if (rows.length === 0) {
     return emptyHint ? <Text style={styles.emptyHint}>{emptyHint}</Text> : null;
   }
@@ -46,7 +49,7 @@ export const PendingRewardsStrip: React.FC<{
       <View style={styles.header}>
         <View style={styles.headerLeft}>
           <Clock size={14} color={COLORS.yellow} />
-          <Text style={styles.headerTitle}>Awaiting review</Text>
+          <Text style={styles.headerTitle}>{title}</Text>
         </View>
         {pendingCoins > 0 && (
           <View style={styles.pendingPill}>
@@ -59,7 +62,8 @@ export const PendingRewardsStrip: React.FC<{
       <Text style={styles.caption}>{caption}</Text>
 
       {rows.map((row, index) => {
-        const style = STATUS_STYLE[row.status] ?? STATUS_STYLE.PENDING!;
+        const base = STATUS_STYLE[row.status] ?? STATUS_STYLE.PENDING!;
+        const style = row.status === 'PENDING' && pendingLabel ? { ...base, label: pendingLabel } : base;
         return (
           <FadeInItem key={row.id} index={index} style={styles.row}>
             <View style={styles.rowInner}>

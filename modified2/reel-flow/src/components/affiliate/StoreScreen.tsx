@@ -169,8 +169,12 @@ export const StoreScreen: React.FC = () => {
             status: p.status,
             at: p.clickedAt,
           }))}
-          pendingCoins={pendingCoins}
-          caption="We verify each purchase with the store before adding your VIB. Orders can take a few days to confirm."
+          // A row is created when a product is opened, before anything is
+          // bought, so it isn't shown as coins owed.
+          pendingCoins={0}
+          title="Recent store visits"
+          pendingLabel="Tracking"
+          caption="If you buy after opening a product, we confirm the order with the store and then add your VIB. This can take a few days."
         />
       )}
 

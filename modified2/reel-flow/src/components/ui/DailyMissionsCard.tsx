@@ -95,7 +95,7 @@ export const DailyMissionsCard = ({ missions, onMoreMissions, onClaimReward }: D
       {/* Mission Items */}
       <View style={styles.missionsContainer}>
         {missions.length === 0 ? (
-          <Text style={styles.emptyText}>New missions arrive at midnight!</Text>
+          <Text style={styles.emptyText}>New missions arrive tomorrow!</Text>
         ) : (
           missions.slice(0, 3).map((mission) => {
             const target = mission.targetCount || mission.target || 1;
@@ -131,7 +131,7 @@ export const DailyMissionsCard = ({ missions, onMoreMissions, onClaimReward }: D
                     </TouchableOpacity>
                   ) : (
                     <View style={styles.rewardBadge}>
-                      <VIBIcon size={12} animated />
+                      <VIBIcon size={12} />
                       <Text style={styles.rewardText}>{reward}</Text>
                     </View>
                   )}

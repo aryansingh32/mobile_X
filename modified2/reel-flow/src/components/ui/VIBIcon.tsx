@@ -3,7 +3,12 @@ import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { Image } from 'expo-image';
 import { useScreenFocus } from '../../providers/ScreenFocusContext';
 
-const VIB_SOURCE = require('../../../assets/images/vib.webp');
+const VIB_ANIMATED = require('../../../assets/images/vib.webp');
+// Single frame. Every <Image> given the animated WebP gets its own frame
+// decoder holding a pool of bitmaps, even with autoplay off — with dozens of
+// icons on screen that exhausted the Java heap on a 4 GB phone
+// (OutOfMemoryError in FrameSeqDecoder). Static icons never touch it.
+const VIB_STATIC = require('../../../assets/images/vib-static.png');
 
 export const VIBIcon = ({
   size = 14,
@@ -35,7 +40,7 @@ export const VIBIcon = ({
   const shouldAnimate = animated && isScreenFocused;
   return (
     <View style={[{ width: size, height: size }, style]}>
-      <Image source={VIB_SOURCE} style={styles.image} contentFit="contain" autoplay={shouldAnimate} />
+      <Image source={shouldAnimate ? VIB_ANIMATED : VIB_STATIC} style={styles.image} contentFit="contain" autoplay={shouldAnimate} />
     </View>
   );
 };

@@ -58,6 +58,10 @@ export const DiscoverScreen: React.FC = React.memo(() => {
   const [coinRain, setCoinRain] = useState({ visible: false, amount: 0 });
   const [loadingAdId, setLoadingAdId] = useState<string | null>(null);
   const [shatteringAdId, setShatteringAdId] = useState<string | null>(null);
+  // Cards whose reward was earned. Locked immediately on EARNED_REWARD so a
+  // tap between the ad closing and the card's exit animation can't start
+  // the same card's ad again.
+  const [claimedAdIds, setClaimedAdIds] = useState<ReadonlySet<string>>(new Set());
   const [deviceId, setDeviceId] = useState<string | null>(null);
   const scrollY = useRef(new Animated.Value(0)).current;
   const itemsSinceLastAd = useRef(0);
@@ -96,9 +100,18 @@ export const DiscoverScreen: React.FC = React.memo(() => {
   const adAbortedRef = useRef(false);
   // Track which ad card triggered the current rewarded ad
   const currentAdCardId = useRef<string | null>(null);
+  // A card whose reward was earned and that should leave the feed as soon as
+  // the ad is off screen. The ad SDK's CLOSED event lands a couple of seconds
+  // after the app is visible again, which left the card sitting there with
+  // "Loading Ad..." for ~5 s; returning to the foreground is the earlier signal.
+  const exitAfterAdRef = useRef<string | null>(null);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && exitAfterAdRef.current) {
+        setShatteringAdId(exitAfterAdRef.current);
+        exitAfterAdRef.current = null;
+      }
       if (isAdPlaying && state === 'background') {
         adAbortedRef.current = true;
       }
@@ -347,8 +360,14 @@ export const DiscoverScreen: React.FC = React.memo(() => {
             sessionId,
           });
 
-          if (currentAdCardId.current) watchedAdIds.current.add(currentAdCardId.current);
-          scheduleBalanceResync();
+          if (currentAdCardId.current) {
+            const claimedId = currentAdCardId.current;
+            watchedAdIds.current.add(claimedId);
+            setClaimedAdIds(prev => new Set(prev).add(claimedId));
+            exitAfterAdRef.current = claimedId;
+          }
+          setLoadingAdId(null);
+          scheduleBalanceResync(discoverCoins);
         },
       );
 
@@ -370,6 +389,7 @@ export const DiscoverScreen: React.FC = React.memo(() => {
 
         // Only a card whose reward was earned shatters away; closing the ad
         // early leaves the card in the feed so it can be tried again.
+        exitAfterAdRef.current = null;
         if (currentAdCardId.current && watchedAdIds.current.has(currentAdCardId.current)) {
           setShatteringAdId(currentAdCardId.current);
           watchedAdIds.current.delete(currentAdCardId.current);
@@ -424,13 +444,14 @@ export const DiscoverScreen: React.FC = React.memo(() => {
     triggerHaptic('impact-medium', 'haptics_navigation');
 
     if (cardData.isAd) {
+      if (claimedAdIds.has(cardData.id) || watchedAdIds.current.has(cardData.id)) return;
       triggerRewardedAd(cardData.id);
       return;
     }
     trackEvent('NEWS_READ', 1);
     setSelectedCard(cardData);
     setCardLayout(layout);
-  }, [triggerRewardedAd, trackEvent]);
+  }, [triggerRewardedAd, trackEvent, claimedAdIds]);
 
   const handleCloseDetail = () => {
     triggerHaptic('impact-light', 'haptics_navigation');
@@ -542,6 +563,7 @@ export const DiscoverScreen: React.FC = React.memo(() => {
                 onPress={handleCardPress}
                 isLoading={loadingAdId === item.id}
                 isShattered={shatteringAdId === item.id}
+                isClaimed={claimedAdIds.has(item.id)}
                 onShatterComplete={() => {
                   setData(prev => prev.filter(i => i.id !== item.id));
                   if (shatteringAdId === item.id) setShatteringAdId(null);

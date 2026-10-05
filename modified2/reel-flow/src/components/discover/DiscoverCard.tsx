@@ -21,6 +21,8 @@ interface Props {
   onPress: (data: DiscoverCardData, layout: CardLayout) => void;
   isLoading?: boolean;
   isShattered?: boolean;
+  /** Reward already earned: the card is on its way out and can't start another ad. */
+  isClaimed?: boolean;
   onShatterComplete?: () => void;
 }
 
@@ -30,7 +32,7 @@ export const CARD_HEIGHT = windowHeight * 0.67; // 60% of screen height to fit p
 export const ITEM_SPACING = 5;
 export const ITEM_SIZE = CARD_HEIGHT + ITEM_SPACING;
 
-const DiscoverCardImpl: React.FC<Props> = ({ data, index, scrollY, onPress, isLoading, isShattered, onShatterComplete }) => {
+const DiscoverCardImpl: React.FC<Props> = ({ data, index, scrollY, onPress, isLoading, isShattered, isClaimed, onShatterComplete }) => {
   const containerRef = useRef<View>(null);
   const adCtaScale = useRef(new Animated.Value(1)).current;
   const footerScale = useRef(new Animated.Value(1)).current;
@@ -155,8 +157,8 @@ const DiscoverCardImpl: React.FC<Props> = ({ data, index, scrollY, onPress, isLo
             
             <Animated.View style={{ marginTop: 'auto', transform: [{ scale: adCtaScale }] }}>
               <Pressable
-                style={[styles.adCtaButton, (!adButtonActive || isLoading) && styles.adCtaButtonDisabled]}
-                disabled={!adButtonActive || isLoading}
+                style={[styles.adCtaButton, (!adButtonActive || isLoading || isClaimed || isShattered) && styles.adCtaButtonDisabled]}
+                disabled={!adButtonActive || isLoading || isClaimed || isShattered}
                 onPressIn={() => Animated.spring(adCtaScale, { toValue: MOTION.press_scale, useNativeDriver: true, ...MOTION.spring_snappy }).start()}
                 onPressOut={() => Animated.spring(adCtaScale, { toValue: 1, useNativeDriver: true, ...MOTION.spring_snappy }).start()}
                 onPress={() => onPress(data, { x: 0, y: 0, width: 0, height: 0 })}
@@ -167,7 +169,7 @@ const DiscoverCardImpl: React.FC<Props> = ({ data, index, scrollY, onPress, isLo
                     <Text style={[styles.adCtaText, { color: '#FFD700' }]}>Loading Ad...</Text>
                   </View>
                 ) : (
-                  <Text style={styles.adCtaText}>{adButtonActive ? 'Watch Video →' : 'Wait...'}</Text>
+                  <Text style={styles.adCtaText}>{isClaimed || isShattered ? 'Reward claimed ✓' : adButtonActive ? 'Watch Video →' : 'Wait...'}</Text>
                 )}
               </Pressable>
             </Animated.View>

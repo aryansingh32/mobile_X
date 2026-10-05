@@ -22,7 +22,7 @@ import { VIBIcon } from '../components/ui/VIBIcon';
 import { RewardedAdEventType, AdEventType, TestIds } from 'react-native-google-mobile-ads';
 import { buildRewardedAd, preloadRewardedAd as preloadRewarded, AD_LOAD_TIMEOUT_MS } from '../utils/rewardedAd';
 import { loadAdWhenReady } from '../utils/adSdk';
-import { scheduleBalanceResync } from '../utils/rewardSync';
+import { applyServerBalance, scheduleBalanceResync } from '../utils/rewardSync';
 import { useAdPlacement, isAdPenalized, getAdPenaltyRemainingSeconds } from '../hooks/useAdPlacement';
 import { useAdUnitId } from '../hooks/useAdUnitId';
 import { reportAdEvent } from '../api/config';
@@ -80,12 +80,14 @@ const WalletCatalogCardImpl = ({
         {soldOut ? 'Sold out' : item.availableStock === -1 ? 'Available' : lowStock ? `Only ${item.availableStock} left!` : `${item.availableStock} available`}
       </Text>
       <View style={styles.costRow}>
-        <VIBIcon size={14} animated />
+        <VIBIcon size={14} />
         <Text style={styles.costText}>{item.coinCost}</Text>
       </View>
       <Text style={styles.valueText}>≈ ₹{cashValue}</Text>
-      <View style={styles.redeemBtn}>
-        <Text style={styles.redeemBtnText}>{soldOut ? 'Sold out' : canAfford ? 'Redeem' : `Earn ${shortfall} more`}</Text>
+      {/* Only an affordable item gets the yellow call-to-action; otherwise it
+          read as a tappable button that did nothing useful. */}
+      <View style={[styles.redeemBtn, (soldOut || !canAfford) && styles.redeemBtnLocked]}>
+        <Text style={[styles.redeemBtnText, (soldOut || !canAfford) && styles.redeemBtnLockedText]}>{soldOut ? 'Sold out' : canAfford ? 'Redeem' : `Earn ${shortfall} more`}</Text>
       </View>
     </TouchableOpacity>
   );
@@ -104,7 +106,10 @@ const HERO_BLOBS = [
 
 export const WalletScreen = React.memo(({ isFocused = true }: { isFocused?: boolean }) => {
   const mountedRef = React.useRef(true);
-  React.useEffect(() => { return () => { mountedRef.current = false; } }, []);
+  React.useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   // One id per redemption modal open, reused for every submit attempt of that
   // modal (including a stray double-tap that slips past the `submitting`
   // guard) so the backend can dedupe a duplicate withdrawal request instead
@@ -153,7 +158,7 @@ export const WalletScreen = React.memo(({ isFocused = true }: { isFocused?: bool
   const [deliveryAddress, setDeliveryAddress] = useState('');
   const [mobileNumber, setMobileNumber] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [successInfo, setSuccessInfo] = useState<{ itemName: string; coinsSpent: number; detail?: string } | null>(null);
+  const [successInfo, setSuccessInfo] = useState<{ itemName: string; coinsSpent: number; status: 'pending' | 'delivered'; code?: string; detail?: string } | null>(null);
   const { showToast } = useToast();
 
   const walletBalanceLabel = useContent('wallet.balance_label', 'Wallet balance');
@@ -228,7 +233,7 @@ export const WalletScreen = React.memo(({ isFocused = true }: { isFocused?: bool
       showToast("You've reached your daily ad limit. Come back tomorrow!", 'info');
       return;
     }
-    if (isAdPlaying || isWalletAdLoading) return;
+    if (isAdPlaying || isWalletAdLoading || walletAdClaimed) return;
 
     setIsWalletAdLoading(true);
     setAdPlaying(true);
@@ -290,7 +295,7 @@ export const WalletScreen = React.memo(({ isFocused = true }: { isFocused?: bool
         // Balance changed server-side (pending SSV) — don't serve a stale cached
         // profile the next time this screen (re)fetches it.
         invalidateCached('wallet:profile');
-        scheduleBalanceResync();
+        scheduleBalanceResync(rewardedCoinAmount);
         setCoinRain({ visible: true, amount: rewardedCoinAmount });
         setWalletAdClaimed(true);
         if (walletAdCooldownTimerRef.current) clearTimeout(walletAdCooldownTimerRef.current);
@@ -361,7 +366,7 @@ export const WalletScreen = React.memo(({ isFocused = true }: { isFocused?: bool
   };
 
   const applyProfile = (profile: any) => {
-    setBalance(profile?.coins ?? coinBalance);
+    if (typeof profile?.coins === 'number') applyServerBalance(profile.coins);
     setConfigValues({
       coinToInrRate: profile?.coinToInrRate ?? profile?.config?.coin_to_inr_rate ?? coinToInrRate,
       minWithdrawalCoins: profile?.minWithdrawalCoins ?? profile?.config?.min_withdrawal_coins ?? minWithdrawalCoins,
@@ -564,9 +569,9 @@ export const WalletScreen = React.memo(({ isFocused = true }: { isFocused?: bool
       setSuccessInfo({
         itemName,
         coinsSpent,
-        detail: result.redemptionCode?.code
-          ? `Code: ${result.redemptionCode.code}${result.redemptionCode.serialNumber ? ` · Serial: ${result.redemptionCode.serialNumber}` : ''}`
-          : 'Your request is now pending review.',
+        status: result.redemptionCode?.code ? 'delivered' : 'pending',
+        code: result.redemptionCode?.code,
+        detail: result.redemptionCode?.serialNumber ? `Serial: ${result.redemptionCode.serialNumber}` : undefined,
       });
       setActiveTab('rewards');
     } catch (err: any) {
@@ -615,7 +620,20 @@ export const WalletScreen = React.memo(({ isFocused = true }: { isFocused?: bool
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.container}>
-      <Animated.View style={[styles.hero, { paddingTop: insets.top + 16, opacity: heroFade, transform: [{ translateY: heroY }] }]}>
+      {/* Keeps the pinned tab row clear of the status bar. */}
+      <View style={{ height: insets.top, backgroundColor: '#0A0A0A' }} />
+      {/* One scroll for the whole page with the tab row pinned. The balance
+          block and sponsored card used to be fixed above a separate list,
+          leaving the catalog well under half the screen on a phone. */}
+      <Animated.ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={{ paddingBottom: getTabBarClearance(insets.bottom) }}
+        stickyHeaderIndices={[1]}
+        showsVerticalScrollIndicator={false}
+        onScroll={onHeroScroll}
+        scrollEventThrottle={16}
+      >
+      <Animated.View style={[styles.hero, { paddingTop: 16, opacity: heroFade, transform: [{ translateY: heroY }] }]}>
         {/* depth-0 / depth-1 — the atmosphere plate. This hero used to be a
             solid #161616 rectangle with a hairline border; the gradient and
             the two off-canvas glow blobs give the balance something to sit
@@ -668,15 +686,11 @@ export const WalletScreen = React.memo(({ isFocused = true }: { isFocused?: bool
         ) : null}
       </Animated.View>
 
-      {renderTabs()}
+      {/* Plain wrapper: ScrollView's sticky-header container lays out its
+          direct child, and the row of tabs collapsed into a column. */}
+      <View style={{ backgroundColor: '#0A0A0A' }}>{renderTabs()}</View>
 
-      <Animated.ScrollView
-        style={styles.content}
-        contentContainerStyle={{ paddingBottom: getTabBarClearance(insets.bottom) }}
-        showsVerticalScrollIndicator={false}
-        onScroll={onHeroScroll}
-        scrollEventThrottle={16}
-      >
+      <View style={styles.content}>
         {error ? (
           <TouchableOpacity style={styles.errorCard} onPress={() => loadData()}>
             <Text style={styles.errorText}>{error} Tap to retry.</Text>
@@ -799,6 +813,7 @@ export const WalletScreen = React.memo(({ isFocused = true }: { isFocused?: bool
           </View>
         )}
         <View style={{ height: 100 }} />
+      </View>
       </Animated.ScrollView>
 
       {/* A Modal, not an in-screen overlay: the tab bar is rendered above
@@ -812,7 +827,9 @@ export const WalletScreen = React.memo(({ isFocused = true }: { isFocused?: bool
         onRequestClose={() => { if (!submitting) { setSelectedItem(null); setDestinationId(''); } }}
       >
       {selectedItem ? (
-        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.redeemOverlay}>
+        // 'padding' on Android too: a Modal's window isn't resized for the
+        // keyboard, which otherwise covered the whole sheet.
+        <KeyboardAvoidingView behavior="padding" style={styles.redeemOverlay}>
           <View style={styles.redeemSheet}>
             <View style={styles.sheetTitleRow}>
               <View>
@@ -876,6 +893,8 @@ export const WalletScreen = React.memo(({ isFocused = true }: { isFocused?: bool
             itemName={successInfo.itemName}
             coinsSpent={successInfo.coinsSpent}
             detail={successInfo.detail}
+            status={successInfo.status}
+            code={successInfo.code}
             onDone={() => setSuccessInfo(null)}
           />
         ) : null}
@@ -945,7 +964,7 @@ const styles = StyleSheet.create({
   activeTab: { borderBottomWidth: 2, borderBottomColor: '#FFD700' },
   tabText: { color: 'rgba(255,255,255,0.5)', fontSize: 15, fontWeight: '700' },
   activeTabText: { color: '#FFF' },
-  content: { flex: 1, padding: 16 },
+  content: { padding: 16 },
   sectionTitle: { color: '#FFF', fontSize: 18, fontWeight: '800', marginBottom: 16 },
   emptyText: { color: 'rgba(255,255,255,0.5)', textAlign: 'center', marginTop: 20 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
@@ -1005,6 +1024,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#333',
   },
   redeemBtnText: { color: '#000', fontWeight: '900', fontSize: 13 },
+  redeemBtnLocked: { backgroundColor: 'transparent', borderWidth: 1, borderColor: 'rgba(255,255,255,0.15)' },
+  redeemBtnLockedText: { color: 'rgba(255,255,255,0.6)', fontWeight: '700' },
   suggestInputBox: {
     flexDirection: 'row',
     backgroundColor: '#161616',
