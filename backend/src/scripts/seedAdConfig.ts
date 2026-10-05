@@ -61,6 +61,14 @@ const AD_REWARD_RULES = [
     cooldownSeconds: 30,
     enabled: true,
     requiresFullWatch: true,
+  },  {
+    // "Watch an ad to continue" after dying in a game.
+    adType: 'REWARDED_GAME_CONTINUE',
+    coinsAwarded: 10,
+    dailyCapForType: 20,
+    cooldownSeconds: 0,
+    enabled: true,
+    requiresFullWatch: true,
   },
 ];
 
@@ -124,6 +132,33 @@ const AD_PLACEMENTS = [
     maxPerSession: 6,
     skipFirstNActions: 0,
     adUnitKey: 'GAME_COMPLETION',
+  },
+  {
+    // As a game opens (every 3rd-4th open, never the first).
+    key: 'game_open_interstitial',
+    screen: 'GAMES',
+    adFormat: 'INTERSTITIAL',
+    enabled: true,
+    intervalMin: 3,
+    intervalMax: 4,
+    cooldownSeconds: 180,
+    maxPerSession: 4,
+    skipFirstNActions: 1,
+    adUnitKey: 'GAME_COMPLETION',
+  },
+  {
+    // Opt-in "continue after dying" rewarded ad. Needs its own AdMob unit
+    // (admob_android_game_continue_ad_unit_id).
+    key: 'game_continue_rewarded',
+    screen: 'GAMES',
+    adFormat: 'REWARDED',
+    enabled: true,
+    intervalMin: 1,
+    intervalMax: 1,
+    cooldownSeconds: 0,
+    maxPerSession: 10,
+    skipFirstNActions: 0,
+    adUnitKey: 'REWARDED_GAME_CONTINUE',
   },
   {
     // Natural break: shown after a run ends (every Nth game over), never mid-play.

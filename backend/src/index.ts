@@ -42,6 +42,8 @@ import { startNewsIngestion } from './services/newsIngestionService';
 import { startRetentionJob } from './services/retentionService';
 
 import './services/queueService'; // Start BullMQ worker
+import { ensureGameAdConfig } from './services/gameAdSettings';
+import { bumpConfigVersion } from './controllers/configController';
 
 dotenv.config();
 
@@ -276,6 +278,11 @@ app.use(errorHandler);
 const server = app.listen(Number(PORT), '0.0.0.0', () => {
   logger.info(`Server is running on port ${PORT}`);
   console.log(`Server is running on port ${PORT}`);
+  // Game ad placements + the continue reward rule exist from the first boot,
+  // so the app gets admin-tunable values without a seed run.
+  ensureGameAdConfig()
+    .then((created) => (created ? bumpConfigVersion() : undefined))
+    .catch((e) => logger.warn('Game ad config bootstrap failed', { error: e?.message }));
   // Background jobs can be moved off API replicas with RUN_WORKERS=false.
   if (process.env.RUN_WORKERS !== 'false') {
     startNewsIngestion();

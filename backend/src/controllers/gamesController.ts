@@ -5,6 +5,12 @@ import { invalidateCache } from '../middlewares/cacheMiddleware';
 import { putObject, deleteObject, publicUrl } from '../services/storageService';
 import { storeGamePackage, deleteGameVersion, deleteGameFiles, SLUG_RE } from '../services/gamePackageService';
 import logger from '../utils/logger';
+import { Prisma } from '@prisma/client';
+import { bumpConfigVersion } from './configController';
+import {
+  ensureGameAdConfig, gameSettingsFrom, GAME_CONTINUE_AD_TYPE, GAME_CONTINUE_AD_UNIT_CONFIG_KEY,
+  GAME_PLACEMENT_KEYS, GAME_SETTING_FIELDS, GAME_SETTING_KEYS,
+} from '../services/gameAdSettings';
 
 /**
  * Admin-managed games catalog + per-game audio.
@@ -17,7 +23,7 @@ import logger from '../utils/logger';
  *  - "builtin:<key>"   replaces a sound the game loads itself (Phaser key)
  */
 
-export const STANDARD_SLOTS = ['music', 'tap', 'start', 'jump', 'score', 'coin', 'hit', 'shoot', 'explode', 'powerup', 'win', 'lose', 'levelup', 'gameover'];
+export const STANDARD_SLOTS = ['music', 'tap', 'start', 'jump', 'score', 'coin', 'hit', 'shoot', 'explode', 'powerup', 'win', 'lose', 'levelup', 'gameover', 'continue'];
 const SLOT_RE = /^(music|[a-z][a-z0-9_]{1,30}|builtin:[A-Za-z0-9_\-. ]{1,64})$/;
 const AUDIO_TYPES: Record<string, string> = {
   'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/x-wav': 'wav',
@@ -317,6 +323,106 @@ export const adminDeleteAudio = async (req: Request, res: Response): Promise<voi
     deleteObject(row.storageKey).catch(() => undefined);
     await refreshCaches();
     res.json({ message: 'Audio removed' });
+  } catch (error) {
+    sendControllerError(res, error);
+  }
+};
+
+// ─────────────────────────────────────────────────────────
+// Game ads & rewards (open / game over / exit interstitials, continue offer)
+// ─────────────────────────────────────────────────────────
+
+const readGameAdSettings = async () => {
+  const created = await ensureGameAdConfig();
+  if (created) await bumpConfigVersion();
+  const [placements, rewardRule, configRows] = await Promise.all([
+    prisma.adPlacement.findMany({ where: { key: { in: [...GAME_PLACEMENT_KEYS] } } }),
+    prisma.adRewardRule.findUnique({ where: { adType: GAME_CONTINUE_AD_TYPE } }),
+    prisma.appConfig.findMany({ where: { key: { in: [...GAME_SETTING_KEYS, GAME_CONTINUE_AD_UNIT_CONFIG_KEY] } } }),
+  ]);
+  return {
+    placements: GAME_PLACEMENT_KEYS.map((k) => placements.find((p) => p.key === k)).filter(Boolean),
+    rewardRule,
+    settings: gameSettingsFrom(configRows),
+    continueAdUnitId: configRows.find((r) => r.key === GAME_CONTINUE_AD_UNIT_CONFIG_KEY)?.value ?? '',
+  };
+};
+
+/** GET /api/admin/games/ad-settings */
+export const adminGetGameAdSettings = async (_req: Request, res: Response): Promise<void> => {
+  try {
+    res.json({ data: await readGameAdSettings() });
+  } catch (error) {
+    sendControllerError(res, error);
+  }
+};
+
+const intIn = (value: unknown, name: string, min: number, max: number): number => {
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < min || n > max) throw badRequest(`${name} must be a whole number between ${min} and ${max}`);
+  return n;
+};
+
+/**
+ * PUT /api/admin/games/ad-settings
+ * { placements?: { [key]: { enabled, intervalMin, intervalMax, cooldownSeconds, maxPerSession, skipFirstNActions } },
+ *   rewardRule?: { enabled, coinsAwarded, dailyCapForType },
+ *   settings?: { continuesPerRun, continueCountdownSeconds },
+ *   continueAdUnitId?: string }
+ */
+export const adminUpdateGameAdSettings = async (req: Request, res: Response): Promise<void> => {
+  try {
+    await ensureGameAdConfig();
+    const body = req.body ?? {};
+    const writes: Prisma.PrismaPromise<unknown>[] = [];
+
+    if (body.placements && typeof body.placements === 'object') {
+      for (const [key, raw] of Object.entries(body.placements as Record<string, any>)) {
+        if (!(GAME_PLACEMENT_KEYS as readonly string[]).includes(key)) throw badRequest(`Unknown placement ${key}`);
+        const data: Prisma.AdPlacementUpdateInput = {};
+        if (raw.enabled !== undefined) data.enabled = raw.enabled === true;
+        if (raw.intervalMin !== undefined) data.intervalMin = intIn(raw.intervalMin, 'Every N (min)', 1, 100);
+        if (raw.intervalMax !== undefined) data.intervalMax = intIn(raw.intervalMax, 'Every N (max)', 1, 100);
+        if (raw.cooldownSeconds !== undefined) data.cooldownSeconds = intIn(raw.cooldownSeconds, 'Cooldown', 0, 86400);
+        if (raw.maxPerSession !== undefined) data.maxPerSession = intIn(raw.maxPerSession, 'Max per session', 0, 100);
+        if (raw.skipFirstNActions !== undefined) data.skipFirstNActions = intIn(raw.skipFirstNActions, 'Skip first', 0, 100);
+        if (typeof data.intervalMin === 'number' && typeof data.intervalMax === 'number' && data.intervalMin > data.intervalMax) {
+          throw badRequest('Every N (min) cannot be larger than (max)');
+        }
+        writes.push(prisma.adPlacement.update({ where: { key }, data }));
+      }
+    }
+
+    if (body.rewardRule && typeof body.rewardRule === 'object') {
+      const r = body.rewardRule;
+      const data: Prisma.AdRewardRuleUpdateInput = {};
+      if (r.enabled !== undefined) data.enabled = r.enabled === true;
+      if (r.coinsAwarded !== undefined) data.coinsAwarded = intIn(r.coinsAwarded, 'Coins per continue ad', 0, 100000);
+      if (r.dailyCapForType !== undefined) data.dailyCapForType = intIn(r.dailyCapForType, 'Daily rewarded cap', 0, 1000);
+      writes.push(prisma.adRewardRule.update({ where: { adType: GAME_CONTINUE_AD_TYPE }, data }));
+    }
+
+    const upsertConfig = (key: string, value: string) =>
+      prisma.appConfig.upsert({ where: { key }, update: { value }, create: { key, value } });
+
+    if (body.settings && typeof body.settings === 'object') {
+      for (const [name, f] of Object.entries(GAME_SETTING_FIELDS)) {
+        const v = body.settings[name];
+        if (v !== undefined) writes.push(upsertConfig(f.key, String(intIn(v, name, f.min, f.max))));
+      }
+    }
+
+    if (body.continueAdUnitId !== undefined) {
+      const unit = String(body.continueAdUnitId).trim();
+      if (unit && !/^ca-app-pub-\d+\/\d+$/.test(unit)) throw badRequest('Ad unit id looks like ca-app-pub-1234567890/1234567890');
+      writes.push(upsertConfig(GAME_CONTINUE_AD_UNIT_CONFIG_KEY, unit));
+    }
+
+    if (writes.length) {
+      await prisma.$transaction(writes);
+      await bumpConfigVersion();
+    }
+    res.json({ data: await readGameAdSettings() });
   } catch (error) {
     sendControllerError(res, error);
   }

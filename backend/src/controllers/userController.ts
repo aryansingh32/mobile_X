@@ -40,7 +40,7 @@ const PROFILE_FIELDS = {
 } as const;
 
 // Ledger sources written for SSV-credited ads (the AdRewardRule adType).
-const AD_REWARD_SOURCES = ['REWARDED', 'REWARDED_INTERSTITIAL', 'REWARDED_DISCOVER'];
+const AD_REWARD_SOURCES = ['REWARDED', 'REWARDED_INTERSTITIAL', 'REWARDED_DISCOVER', 'REWARDED_GAME_CONTINUE'];
 
 export const getProfile = async (req: any, res: Response) => {
   try {
@@ -129,6 +129,7 @@ export const getProfile = async (req: any, res: Response) => {
           ad_rewarded_coins: coinsFor('REWARDED', 100),
           ad_rewarded_interstitial_coins: coinsFor('REWARDED_INTERSTITIAL', 50),
           ad_rewarded_discover_coins: coinsFor('REWARDED_DISCOVER', 50),
+          ad_rewarded_game_continue_coins: coinsFor('REWARDED_GAME_CONTINUE', 0),
           daily_bonus_coins: dailyBonusCoins,
         },
       },

@@ -196,12 +196,16 @@ export default router;
 import {
   adminListGames, adminCreateGame, adminReplacePackage, adminUpdateGame, adminDeleteGame,
   adminUploadThumbnail, adminUploadAudio, adminUpdateAudio, adminDeleteAudio,
+  adminGetGameAdSettings, adminUpdateGameAdSettings,
 } from '../controllers/gamesController';
 import { singleUpload } from '../middlewares/uploadMiddleware';
 import { GAME_ZIP_MAX_BYTES } from '../services/gamePackageService';
 import express from 'express';
 
 const smallJson = express.json({ limit: '20kb' });
+// Before /games/:id so 'ad-settings' isn't parsed as an id.
+router.get('/games/ad-settings', authorizeSuperAdmin, adminGetGameAdSettings);
+router.put('/games/ad-settings', authorizeSuperAdmin, smallJson, adminUpdateGameAdSettings);
 router.get('/games', authorizeSuperAdmin, adminListGames);
 router.post('/games', authorizeSuperAdmin, singleUpload('package', GAME_ZIP_MAX_BYTES), adminCreateGame);
 router.post('/games/:id/package', authorizeSuperAdmin, singleUpload('package', GAME_ZIP_MAX_BYTES), adminReplacePackage);

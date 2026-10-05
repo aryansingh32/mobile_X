@@ -47,6 +47,14 @@ export interface AdUnitConfig {
   ios?: string;
 }
 
+/** Games: "watch an ad to continue" offer (admin: Games → Ads & rewards). */
+export interface GameSettingsConfig {
+  continuesPerRun: number;
+  continueCountdownSeconds: number;
+}
+
+export const DEFAULT_GAME_SETTINGS: GameSettingsConfig = { continuesPerRun: 1, continueCountdownSeconds: 8 };
+
 export interface RemoteConfigPayload {
   version: number;
   adPlacements: Record<string, AdPlacementConfig>;
@@ -57,6 +65,7 @@ export interface RemoteConfigPayload {
   contentStrings: Record<string, string>;
   featureFlags: Record<string, boolean>;
   screenSections: Record<string, ScreenSectionConfig[]>;
+  gameSettings?: GameSettingsConfig;
 }
 
 // ─────────────────────────────────────────────────────────
@@ -73,6 +82,7 @@ interface ConfigState {
   contentStrings: Record<string, string>;
   featureFlags: Record<string, boolean>;
   screenSections: Record<string, ScreenSectionConfig[]>;
+  gameSettings: GameSettingsConfig;
   hydrated: boolean;
   lastFetchedAt: number;
 
@@ -99,6 +109,7 @@ export const useConfigStore = create<ConfigState>()(
       contentStrings: {},
       featureFlags: {},
       screenSections: {},
+      gameSettings: DEFAULT_GAME_SETTINGS,
       hydrated: false,
       lastFetchedAt: 0,
 
@@ -113,6 +124,7 @@ export const useConfigStore = create<ConfigState>()(
           contentStrings: config.contentStrings,
           featureFlags: config.featureFlags,
           screenSections: config.screenSections,
+          gameSettings: config.gameSettings ?? DEFAULT_GAME_SETTINGS,
           lastFetchedAt: Date.now(),
         }),
 
@@ -160,6 +172,7 @@ export const useConfigStore = create<ConfigState>()(
         contentStrings: state.contentStrings,
         featureFlags: state.featureFlags,
         screenSections: state.screenSections,
+        gameSettings: state.gameSettings,
         lastFetchedAt: state.lastFetchedAt,
       }),
       onRehydrateStorage: () => (state) => {

@@ -6,6 +6,7 @@ import { runIngestionNow, syncSingleSource } from '../services/newsIngestionServ
 import { searchYoutubeShorts } from '../services/youtubeService';
 import { sendServerError } from '../utils/errorResponse';
 import { logFraud } from '../services/fraudService';
+import { GAME_SETTING_KEYS, gameSettingsFrom } from '../services/gameAdSettings';
 
 // ─────────────────────────────────────────────────────────
 // PUBLIC CONFIG (safe, non-critical values only)
@@ -23,6 +24,7 @@ const ADMOB_CONFIG_KEYS = [
   'admob_android_rewarded_discover_ad_unit_id',   // Separate unit for Discover rewarded
   'admob_android_rewarded_interstitial_card_ad_unit_id',
   'admob_android_game_completion_ad_unit_id',
+  'admob_android_game_continue_ad_unit_id',       // Rewarded "continue" after dying in a game
   'admob_android_interstitial_nav_ad_unit_id',    // Nav transition interstitial
   'admob_android_wallet_interstitial_ad_unit_id',  // Wallet switch interstitial
   'admob_android_native_ad_unit_id',
@@ -42,6 +44,9 @@ export const AD_UNIT_KEY_LOOKUP: Record<string, string> = {
   REWARDED_INTERSTITIAL_CARD: 'admob_android_rewarded_interstitial_card_ad_unit_id',
   REWARDED_INTERSTITIAL_SHORTS: 'admob_android_rewarded_interstitial_card_ad_unit_id',  // Fix key alias
   GAME_COMPLETION: 'admob_android_game_completion_ad_unit_id',
+  // Needs its own AdMob rewarded unit: a unit shared with other rewarded
+  // types that pay differently is credited at the lowest payout.
+  REWARDED_GAME_CONTINUE: 'admob_android_game_continue_ad_unit_id',
   INTERSTITIAL_NAV: 'admob_android_interstitial_nav_ad_unit_id',  // Fixed: was wrongly aliased to GAME_COMPLETION
   WALLET_INTERSTITIAL: 'admob_android_wallet_interstitial_ad_unit_id',
   NATIVE: 'admob_android_native_ad_unit_id',
@@ -884,7 +889,7 @@ export const getRemoteConfig = async (req: AuthRequest, res: Response): Promise<
         prisma.contentString.findMany({ where: { locale: 'en', variant: null } }),
         prisma.featureFlag.findMany(),
         prisma.screenSection.findMany({ orderBy: [{ screen: 'asc' }, { sortOrder: 'asc' }] }),
-        prisma.appConfig.findMany({ where: { key: { in: [...ADMOB_CONFIG_KEYS] } } }),
+        prisma.appConfig.findMany({ where: { key: { in: [...ADMOB_CONFIG_KEYS, ...GAME_SETTING_KEYS] } } }),
       ]);
 
     // Transform ad placements to keyed map
@@ -968,6 +973,8 @@ export const getRemoteConfig = async (req: AuthRequest, res: Response): Promise<
       contentStrings: contentMap,
       featureFlags: flagsMap,
       screenSections: sectionsMap,
+      // Continue-after-death offer in games (admin: Games → Ads & rewards).
+      gameSettings: gameSettingsFrom(admobConfigs),
     });
   } catch (error: any) {
     sendServerError(res, error);

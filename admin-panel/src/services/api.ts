@@ -240,3 +240,5 @@ export const uploadGameAudio = (id: number, slot: string, form: FormData) =>
 export const updateGameAudio = (id: number, slot: string, data: { volume?: number; loop?: boolean }) =>
   api.patch(`/admin/games/${id}/audio/${encodeURIComponent(slot)}`, data);
 export const deleteGameAudio = (id: number, slot: string) => api.delete(`/admin/games/${id}/audio/${encodeURIComponent(slot)}`);
+export const getGameAdSettings = () => api.get('/admin/games/ad-settings');
+export const updateGameAdSettings = (data: Record<string, unknown>) => api.put('/admin/games/ad-settings', data);

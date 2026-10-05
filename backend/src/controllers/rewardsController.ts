@@ -14,7 +14,8 @@ import { Prisma } from '@prisma/client';
 import { recordServerMetric } from '../services/missionService';
 import { issueSsvCustomData, isSsvToken, verifySsvCustomData } from '../services/ssvTokenService';
 
-const SSV_AD_TYPES = ['REWARDED', 'REWARDED_INTERSTITIAL', 'REWARDED_DISCOVER'];
+// REWARDED_GAME_CONTINUE: the "watch an ad to continue" offer after dying in a game.
+export const SSV_AD_TYPES = ['REWARDED', 'REWARDED_INTERSTITIAL', 'REWARDED_DISCOVER', 'REWARDED_GAME_CONTINUE'];
 
 // Caps reset at 00:00 UTC. The server used to use its own local midnight while
 // the client and telemetry caps used UTC, so the three "days" disagreed.
@@ -401,7 +402,7 @@ export const claimAdReward = async (req: AuthRequest, res: Response): Promise<vo
     }
 
     // Block client claims for SSV-enabled ad types
-    if (['REWARDED', 'REWARDED_INTERSTITIAL', 'REWARDED_DISCOVER'].includes(adType)) {
+    if (SSV_AD_TYPES.includes(adType)) {
        res.status(403).json({ error: 'This ad type uses Server-Side Verification. Client claims are disabled.' });
        return;
     }

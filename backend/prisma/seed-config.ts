@@ -62,6 +62,7 @@ async function seedAdRewardRules() {
     { adType: 'REWARDED', coinsAwarded: 100, dailyCapForType: 8, cooldownSeconds: 60 },
     { adType: 'REWARDED_INTERSTITIAL', coinsAwarded: 50, dailyCapForType: 8, cooldownSeconds: 45 },
     { adType: 'REWARDED_DISCOVER', coinsAwarded: 50, dailyCapForType: 8, cooldownSeconds: 45 },
+    { adType: 'REWARDED_GAME_CONTINUE', coinsAwarded: 10, dailyCapForType: 20, cooldownSeconds: 0 },
   ];
   for (const r of rules) {
     await prisma.adRewardRule.upsert({
@@ -125,6 +126,16 @@ async function seedAdPlacements() {
       key: 'game_completion_interstitial', screen: 'GAMES', adFormat: 'INTERSTITIAL',
       intervalMin: 1, intervalMax: 1, cooldownSeconds: 120, maxPerSession: 6,
       skipFirstNActions: 0, adUnitKey: 'GAME_COMPLETION',
+    },
+    {
+      key: 'game_open_interstitial', screen: 'GAMES', adFormat: 'INTERSTITIAL',
+      intervalMin: 3, intervalMax: 4, cooldownSeconds: 180, maxPerSession: 4,
+      skipFirstNActions: 1, adUnitKey: 'GAME_COMPLETION',
+    },
+    {
+      key: 'game_continue_rewarded', screen: 'GAMES', adFormat: 'REWARDED',
+      intervalMin: 1, intervalMax: 1, cooldownSeconds: 0, maxPerSession: 10,
+      skipFirstNActions: 0, adUnitKey: 'REWARDED_GAME_CONTINUE',
     },
     {
       // Natural break: shown after a run ends (every Nth game over), never mid-play.

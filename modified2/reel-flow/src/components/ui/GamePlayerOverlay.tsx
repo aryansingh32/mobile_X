@@ -3,17 +3,22 @@ import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } 
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator, Linking, AppState, Animated } from 'react-native';
 import { Image } from 'expo-image';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
-import { Pause, Play, RotateCcw, Volume2, VolumeX, LogOut, Trophy } from 'lucide-react-native';
+import { Pause, Play, RotateCcw, Volume2, VolumeX, LogOut, Trophy, Clapperboard, Coins } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SystemBars } from 'react-native-edge-to-edge';
 import * as ScreenOrientation from 'expo-screen-orientation';
-import { AdEventType, InterstitialAd, TestIds } from 'react-native-google-mobile-ads';
+import { AdEventType, InterstitialAd, RewardedAdEventType, TestIds } from 'react-native-google-mobile-ads';
 import { loadAdWhenReady } from '../../utils/adSdk';
 import { isAdPenalized, useAdPlacement } from '../../hooks/useAdPlacement';
 import { useAdUnitId } from '../../hooks/useAdUnitId';
 import { useAppStore } from '../../store/useAppStore';
 import { levelFromXp, useGameStatsStore } from '../../store/useGameStatsStore';
 import { reportAdEvent } from '../../api/config';
+import { useConfigStore } from '../../store/useConfigStore';
+import { AnyRewardedAd, preloadRewardedAd } from '../../utils/rewardedAd';
+import { reportAdEventWithPenaltyCheck } from '../../utils/adFarmingGuard';
+import { scheduleBalanceResync } from '../../utils/rewardSync';
+import { getDeviceId } from '../../utils/deviceSafety';
 import { Game, gameOrigin, gameUrl, thumbnailUrl } from '../../api/games';
 import { GAMES_METADATA } from '../../api/games_metadata';
 import { triggerHaptic } from '../../utils/haptics';
@@ -21,6 +26,15 @@ import { triggerHaptic } from '../../utils/haptics';
 const GAME_EXIT_AD_TIMEOUT_MS = 4000;
 // Let the player see the game's own result screen before an ad covers it.
 const GAME_OVER_AD_DELAY_MS = 1200;
+// The open interstitial only shows while the game is still starting up; an
+// ad that loads later would interrupt play, so that chance is skipped.
+const OPEN_AD_MAX_WAIT_MS = 6000;
+const CONTINUE_AD_TYPE = 'REWARDED_GAME_CONTINUE';
+
+// Session-wide (all games) counters for the open interstitial's "every Nth
+// game opened" rule; the overlay remounts with its parent screen.
+let gameOpensTotal = 0;
+let gameOpensSinceOpenAd = 0;
 
 type Props = {
   selectedGame: Game | null;
@@ -39,7 +53,7 @@ type Toast = { id: number; title: string; detail?: string };
 /** Message posted by games/sdk/reelgames.js. */
 type GameMessage = {
   source?: string;
-  type?: 'loaded' | 'ready' | 'gameover' | 'level' | 'error';
+  type?: 'loaded' | 'ready' | 'gameover' | 'level' | 'error' | 'continue_offer';
   score?: number | null;
   level?: number | string | null;
 };
@@ -71,6 +85,17 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
   const gameCompletionAdUnitId = useAdUnitId(gameCompletionPlacement?.adUnitKey ?? 'GAME_COMPLETION', TestIds.INTERSTITIAL);
   const { config: gameOverPlacement, canShow: canShowGameOver, recordShown: recordGameOverShown } = useAdPlacement('game_over_interstitial');
   const gameOverAdUnitId = useAdUnitId(gameOverPlacement?.adUnitKey ?? 'GAME_COMPLETION', TestIds.INTERSTITIAL);
+  const { config: openPlacement, canShow: canShowOpen, recordShown: recordOpenShown } = useAdPlacement('game_open_interstitial');
+  const openAdUnitId = useAdUnitId(openPlacement?.adUnitKey ?? 'GAME_COMPLETION', TestIds.INTERSTITIAL);
+  const continuePlacement = useConfigStore((s) => s.adPlacements.game_continue_rewarded);
+  const continueAdUnitId = useAdUnitId(continuePlacement?.adUnitKey ?? CONTINUE_AD_TYPE, TestIds.REWARDED);
+  const continueCoinsRule = useConfigStore((s) => s.adRewardRules[CONTINUE_AD_TYPE]);
+  const gameSettings = useConfigStore((s) => s.gameSettings);
+  const { canWatchAd, incrementAdCount, updateBalance } = useAppStore(useShallow((s) => ({
+    canWatchAd: s.canWatchAd, incrementAdCount: s.incrementAdCount, updateBalance: s.updateBalance,
+  })));
+  const [deviceId, setDeviceId] = useState<string | null>(null);
+  const [continueOffer, setContinueOffer] = useState<{ score: number | null; secondsLeft: number; watching: boolean } | null>(null);
 
   // Admin catalog value first; bundled metadata covers games cached before
   // the catalog carried orientation.
@@ -89,6 +114,12 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
   const gameOverAdRef = useRef<{ ad: InterstitialAd; loaded: boolean; unsubs: Array<() => void> } | null>(null);
   const menuOpenRef = useRef(false);
   menuOpenRef.current = menuOpen;
+  const continueOfferRef = useRef(false);
+  continueOfferRef.current = continueOffer !== null;
+  // Bumped per opened game so late ad callbacks from a previous game are ignored.
+  const sessionRef = useRef(0);
+  const continueAdRef = useRef<AnyRewardedAd | null>(null);
+  const continuesThisSessionRef = useRef(0);
 
   const send = useCallback((name: string, arg?: boolean) => {
     webRef.current?.injectJavaScript(cmd(name, arg));
@@ -112,6 +143,9 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
     runStartRef.current = Date.now();
     gameOversRef.current = 0;
     gameOversSinceAdRef.current = 0;
+    sessionRef.current += 1;
+    continuesThisSessionRef.current = 0;
+    setContinueOffer(null);
     recordOpen(selectedGame.id);
 
     ScreenOrientation.lockAsync(
@@ -190,6 +224,180 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
     ]).start(({ finished }) => { if (finished) setToast(null); });
   }, [toastAnim]);
 
+  // ---------------------------------------------------------------------------
+  // Open interstitial: every Nth game opened (admin: game_open_interstitial).
+  // Requested as the game starts loading and shown over the loading screen;
+  // if it isn't ready within OPEN_AD_MAX_WAIT_MS the chance is skipped.
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    if (!selectedGame) return;
+    gameOpensTotal += 1;
+    gameOpensSinceOpenAd += 1;
+    // Off unless the server has the placement (never on bundled guesses alone).
+    if (!openPlacement?.enabled || !openAdUnitId || isAdPenalized()) return;
+    if (useAppStore.getState().isAdPlaying) return;
+    if (!canShowOpen(gameOpensSinceOpenAd, gameOpensTotal)) return;
+
+    const session = sessionRef.current;
+    const deadline = Date.now() + OPEN_AD_MAX_WAIT_MS;
+    const adSessionId = `game-open-${Date.now()}`;
+    const ad = InterstitialAd.createForAdRequest(openAdUnitId);
+    const unsubs: Array<() => void> = [];
+    let showing = false;
+    const dispose = () => { unsubs.forEach((u) => u()); unsubs.length = 0; };
+    const finish = () => {
+      dispose();
+      if (!showing) return;
+      showing = false;
+      setAdPlaying(false);
+      if (sessionRef.current === session && !menuOpenRef.current && !continueOfferRef.current) send('resume');
+    };
+    unsubs.push(ad.addAdEventListener(AdEventType.LOADED, () => {
+      const stillStarting = sessionRef.current === session && Date.now() < deadline;
+      if (!stillStarting || exitInFlightRef.current || menuOpenRef.current || continueOfferRef.current || useAppStore.getState().isAdPlaying) {
+        dispose();
+        return;
+      }
+      showing = true;
+      gameOpensSinceOpenAd = 0;
+      send('pause');
+      setAdPlaying(true);
+      reportAdEvent({ placementKey: 'game_open_interstitial', adType: 'INTERSTITIAL', eventType: 'LOADED', screen: 'GAMES', sessionId: adSessionId });
+      ad.show().catch(finish);
+    }));
+    unsubs.push(ad.addAdEventListener(AdEventType.CLOSED, () => {
+      reportAdEvent({ placementKey: 'game_open_interstitial', adType: 'INTERSTITIAL', eventType: 'DISMISSED', screen: 'GAMES', sessionId: adSessionId });
+      recordOpenShown();
+      finish();
+    }));
+    unsubs.push(ad.addAdEventListener(AdEventType.ERROR, finish));
+    reportAdEvent({ placementKey: 'game_open_interstitial', adType: 'INTERSTITIAL', eventType: 'REQUESTED', screen: 'GAMES', sessionId: adSessionId });
+    loadAdWhenReady(ad, dispose);
+    // Leaving before it showed: drop the listeners (a showing ad cleans up on close).
+    return () => { if (!showing) dispose(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedGame?.id]);
+
+  // ---------------------------------------------------------------------------
+  // Continue offer: when the player dies, games that support it ask (via
+  // ReelGames.requestContinue) and we offer "watch an ad to continue". The
+  // rewarded ad is preloaded so the offer is only made when one is ready.
+  // Coins (REWARDED_GAME_CONTINUE rule) are credited by AdMob SSV.
+  // ---------------------------------------------------------------------------
+  useEffect(() => { getDeviceId().then(setDeviceId).catch(() => undefined); }, []);
+
+  const continueAllowed = useCallback(() =>
+    !!continuePlacement?.enabled &&
+    !!continueAdUnitId &&
+    gameSettings.continuesPerRun > 0 &&
+    continuesThisSessionRef.current < (continuePlacement?.maxPerSession ?? 10) &&
+    !isAdPenalized(),
+  [continuePlacement, continueAdUnitId, gameSettings.continuesPerRun]);
+
+  /** Tells the game whether an offer can be made right now. */
+  const syncContinueAvailable = useCallback(() => {
+    send('continue_available', !!continueAdRef.current && continueAllowed());
+  }, [send, continueAllowed]);
+
+  const preloadContinueAd = useCallback(() => {
+    if (!selectedGame || !deviceId || !continueAdUnitId || continueAdRef.current || !continueAllowed()) return;
+    const session = sessionRef.current;
+    preloadRewardedAd({
+      kind: 'rewarded',
+      unitId: continueAdUnitId,
+      adType: CONTINUE_AD_TYPE,
+      deviceId,
+      onReady: (ad) => {
+        if (sessionRef.current !== session) return;
+        continueAdRef.current = ad;
+        syncContinueAvailable();
+      },
+      onExpire: (ad) => {
+        if (continueAdRef.current !== ad) return;
+        continueAdRef.current = null;
+        syncContinueAvailable();
+      },
+    });
+  }, [selectedGame, deviceId, continueAdUnitId, continueAllowed, syncContinueAvailable]);
+
+  useEffect(() => {
+    if (!selectedGame) return;
+    preloadContinueAd();
+    return () => { continueAdRef.current = null; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedGame?.id, deviceId, continueAdUnitId, continuePlacement?.enabled]);
+
+  const declineContinue = useCallback(() => {
+    setContinueOffer(null);
+    send('continue_decline');
+  }, [send]);
+
+  // Countdown: the offer declines itself so a run never hangs on the dialog.
+  useEffect(() => {
+    if (!continueOffer || continueOffer.watching) return;
+    if (continueOffer.secondsLeft <= 0) {
+      declineContinue();
+      return;
+    }
+    const t = setTimeout(() => setContinueOffer((o) => (o && !o.watching ? { ...o, secondsLeft: o.secondsLeft - 1 } : o)), 1000);
+    return () => clearTimeout(t);
+  }, [continueOffer, declineContinue]);
+
+  const watchContinueAd = useCallback(() => {
+    const ad = continueAdRef.current;
+    continueAdRef.current = null;
+    if (!ad || useAppStore.getState().isAdPlaying) {
+      declineContinue();
+      return;
+    }
+    const session = sessionRef.current;
+    const adSessionId = `game-continue-${Date.now()}`;
+    const coins = continueCoinsRule?.enabled ? continueCoinsRule.coinsAwarded : 0;
+    const paysCoins = coins > 0 && canWatchAd();
+    let earned = false;
+    let done = false;
+    const unsubs: Array<() => void> = [];
+    const report = (eventType: 'LOADED' | 'EARNED_REWARD' | 'FAILED_TO_LOAD') =>
+      reportAdEvent({ placementKey: 'game_continue_rewarded', adType: 'REWARDED', eventType, screen: 'GAMES', sessionId: adSessionId });
+    const finish = () => {
+      if (done) return;
+      done = true;
+      unsubs.forEach((u) => u());
+      setAdPlaying(false);
+      useAppStore.setState({ lastAnyAdTimestamp: Date.now() });
+      if (sessionRef.current !== session) return;
+      setContinueOffer(null);
+      if (earned) {
+        continuesThisSessionRef.current += 1;
+        send('continue');
+        triggerHaptic('success', 'haptics_ad_reward');
+        if (paysCoins) {
+          updateBalance(coins);
+          incrementAdCount();
+          scheduleBalanceResync();
+          showToast(`+${coins} VIB`, 'Run continued');
+        }
+      } else {
+        send('continue_decline');
+      }
+      syncContinueAvailable();
+      preloadContinueAd();
+    };
+    unsubs.push(ad.addAdEventListener(RewardedAdEventType.EARNED_REWARD, () => {
+      earned = true;
+      report('EARNED_REWARD');
+    }));
+    unsubs.push(ad.addAdEventListener(AdEventType.CLOSED, () => {
+      reportAdEventWithPenaltyCheck({ placementKey: 'game_continue_rewarded', adType: 'REWARDED', eventType: 'DISMISSED', screen: 'GAMES', sessionId: adSessionId });
+      finish();
+    }));
+    unsubs.push(ad.addAdEventListener(AdEventType.ERROR, () => { report('FAILED_TO_LOAD'); finish(); }));
+    setContinueOffer((o) => (o ? { ...o, watching: true } : o));
+    setAdPlaying(true);
+    report('LOADED');
+    ad.show().catch(finish);
+  }, [continueCoinsRule, canWatchAd, declineContinue, send, setAdPlaying, updateBalance, incrementAdCount, syncContinueAvailable, preloadContinueAd]);
+
   const onMessage = useCallback((event: WebViewMessageEvent) => {
     if (!selectedGame) return;
     let msg: GameMessage;
@@ -197,9 +405,29 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
     if (msg?.source !== 'reelgames') return;
 
     switch (msg.type) {
+      case 'loaded':
+        syncContinueAvailable();
+        break;
       case 'ready':
         setLoading(false);
         if (muted) send('mute', true);
+        // An open ad may be on screen while the game finished booting.
+        if (useAppStore.getState().isAdPlaying) send('pause');
+        syncContinueAvailable();
+        break;
+      case 'continue_offer':
+        // The game is frozen at the moment of death waiting for an answer.
+        if (!continueAdRef.current || !continueAllowed() || exitInFlightRef.current || useAppStore.getState().isAdPlaying) {
+          send('continue_decline');
+          break;
+        }
+        setMenuOpen(false);
+        triggerHaptic('warning');
+        setContinueOffer({
+          score: typeof msg.score === 'number' ? msg.score : null,
+          secondsLeft: Math.max(3, gameSettings.continueCountdownSeconds || 8),
+          watching: false,
+        });
         break;
       case 'gameover': {
         const now = Date.now();
@@ -227,7 +455,7 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
       default:
         break;
     }
-  }, [selectedGame, muted, send, recordGameOver, recordLevelComplete, showToast, maybeShowGameOverAd]);
+  }, [selectedGame, muted, send, recordGameOver, recordLevelComplete, showToast, maybeShowGameOverAd, syncContinueAvailable, continueAllowed, gameSettings.continueCountdownSeconds]);
 
   // ---------------------------------------------------------------------------
   // Pause menu.
@@ -260,7 +488,7 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
   useEffect(() => {
     if (!selectedGame) return;
     const sub = AppState.addEventListener('change', (next) => {
-      if (next !== 'active' && !useAppStore.getState().isAdPlaying) openMenu();
+      if (next !== 'active' && !useAppStore.getState().isAdPlaying && !continueOfferRef.current) openMenu();
     });
     return () => sub.remove();
   }, [selectedGame, openMenu]);
@@ -360,6 +588,10 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
     handleBack: () => {
       if (!selectedGame) return false;
       if (exitInFlightRef.current) return true;
+      if (continueOfferRef.current) {
+        if (!useAppStore.getState().isAdPlaying) declineContinue();
+        return true;
+      }
       // Nothing played yet: leave without the exit ad.
       if (loadError || loading) {
         onExit();
@@ -381,6 +613,7 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
     muted,
     gameId: selectedGame.id,
     audio: selectedGame.audio ?? null,
+    continueOffer: { available: false, perRun: gameSettings.continuesPerRun },
   }).replace(/</g, '\\u003c')}; true;`;
   const origin = gameOrigin(selectedGame);
 
@@ -442,7 +675,7 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
           />
         )}
 
-        {!loading && !loadError && !menuOpen && (
+        {!loading && !loadError && !menuOpen && !continueOffer && (
           <TouchableOpacity
             style={[styles.pauseButton, { top: Math.max(insets.top, 10) + 6, left: Math.max(insets.left, 10) + 6 }]}
             onPress={openMenu}
@@ -469,6 +702,35 @@ export const GamePlayerOverlay = React.forwardRef<GamePlayerOverlayHandle, Props
               {!!toast.detail && <Text style={styles.toastDetail}>{toast.detail}</Text>}
             </View>
           </Animated.View>
+        )}
+
+        {continueOffer && !continueOffer.watching && (
+          <View style={styles.menuScrim}>
+            <View style={styles.menuCard}>
+              <View style={styles.countdownRing}>
+                <Text style={styles.countdownText}>{continueOffer.secondsLeft}</Text>
+              </View>
+              <Text style={styles.menuKicker}>SECOND CHANCE</Text>
+              <Text style={styles.menuTitle}>Continue?</Text>
+              {continueOffer.score != null && (
+                <Text style={styles.continueScore}>Score {continueOffer.score.toLocaleString()}</Text>
+              )}
+              <Text style={styles.continueCopy}>Watch a short ad and keep this run going.</Text>
+              {!!continueCoinsRule?.enabled && continueCoinsRule.coinsAwarded > 0 && canWatchAd() && (
+                <View style={styles.continueCoins}>
+                  <Coins color="#FFC93C" size={15} />
+                  <Text style={styles.continueCoinsText}>+{continueCoinsRule.coinsAwarded} VIB for watching</Text>
+                </View>
+              )}
+              <TouchableOpacity style={[styles.menuButton, styles.menuPrimary]} onPress={watchContinueAd} accessibilityRole="button">
+                <Clapperboard color="#1d1d24" size={18} />
+                <Text style={[styles.menuButtonText, styles.menuPrimaryText]}>Watch ad & continue</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.menuButton} onPress={declineContinue} accessibilityRole="button">
+                <Text style={[styles.menuButtonText, { color: 'rgba(255,255,255,0.7)' }]}>No thanks</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
         )}
 
         {menuOpen && (
@@ -709,6 +971,48 @@ const styles = StyleSheet.create({
   },
   menuPrimaryText: {
     color: '#1d1d24',
+  },
+  countdownRing: {
+    alignSelf: 'center',
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    borderWidth: 3,
+    borderColor: '#FFC93C',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 12,
+  },
+  countdownText: {
+    color: '#FFF',
+    fontSize: 22,
+    fontWeight: '900',
+  },
+  continueScore: {
+    color: 'rgba(255,255,255,0.65)',
+    fontSize: 14,
+    fontWeight: '700',
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  continueCopy: {
+    color: 'rgba(255,255,255,0.8)',
+    fontSize: 15,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginTop: 12,
+  },
+  continueCoins: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    marginTop: 10,
+  },
+  continueCoinsText: {
+    color: '#FFC93C',
+    fontSize: 13,
+    fontWeight: '800',
   },
   menuQuit: {
     backgroundColor: 'rgba(255,90,90,0.10)',
