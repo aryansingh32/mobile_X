@@ -23,13 +23,14 @@ const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SplashScreen = ({ onFinish }: { onFinish?: () => void }) => {
   const [animFinished, setAnimFinished] = useState(false);
   const [imagesLoaded, setImagesLoaded] = useState(0);
+  const [preloadTimedOut, setPreloadTimedOut] = useState(false);
   const TOTAL_IMAGES = 2;
 
   useEffect(() => {
-    if (animFinished && imagesLoaded >= TOTAL_IMAGES) {
+    if (animFinished && (imagesLoaded >= TOTAL_IMAGES || preloadTimedOut)) {
       onFinish?.();
     }
-  }, [animFinished, imagesLoaded, onFinish]);
+  }, [animFinished, imagesLoaded, preloadTimedOut, onFinish]);
 
   // ── Animated values ──────────────────────────────────────────────────
   const heroScale = useRef(new Animated.Value(0)).current;
@@ -90,6 +91,9 @@ const SplashScreen = ({ onFinish }: { onFinish?: () => void }) => {
     // ── Pre-loader timeout ────────────────────────────────────
     const timers = [
       setTimeout(() => setAnimFinished(true), 2500),
+      // The preload only avoids a shimmer on the next screen; never let it
+      // hold the app on the splash.
+      setTimeout(() => setPreloadTimedOut(true), 4000),
     ];
 
     return () => {
@@ -131,14 +135,17 @@ const SplashScreen = ({ onFinish }: { onFinish?: () => void }) => {
       {/* Hidden image preloader to ensure Welcome/Auth screens render instantly without shimmering. 
           The splash screen will remain visible until these are cached! */}
       <View style={{ position: 'absolute', left: -10000, width: 1, height: 1 }} pointerEvents="none">
+        {/* expo-image never loads a view with no size, so each needs 1x1. */}
         <Image
           source={require('../../assets/images/chest.webp')}
+          style={styles.preloadImage}
           cachePolicy="memory-disk"
           onLoad={() => setImagesLoaded(c => c + 1)}
           onError={() => setImagesLoaded(c => c + 1)} // fallback to proceed anyway
         />
         <Image
           source={require('../../assets/images/welcome-hero.webp')}
+          style={styles.preloadImage}
           cachePolicy="memory-disk"
           onLoad={() => setImagesLoaded(c => c + 1)}
           onError={() => setImagesLoaded(c => c + 1)}
@@ -180,6 +187,7 @@ const SplashScreen = ({ onFinish }: { onFinish?: () => void }) => {
 
 // ── Styles ──────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
+  preloadImage: { width: 1, height: 1 },
   container: {
     flex: 1,
     backgroundColor: '#0B0D17',

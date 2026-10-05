@@ -364,15 +364,23 @@ export const useAppStore = create<AppState>()(
         hasCompletedOnboarding: state.hasCompletedOnboarding,
         selectedInterests: state.selectedInterests,
       }),
-      onRehydrateStorage: () => (state) => {
-        if (state) {
-          import('expo-secure-store').then(SecureStore => {
-            SecureStore.getItemAsync('auth_token').then(token => {
-              if (token) useAppStore.setState({ token });
-              state.setHydrated?.(true);
-            }).catch(() => state.setHydrated?.(true));
+      onRehydrateStorage: () => () => {
+        // Always finish hydrating — App shows the splash until `hydrated`.
+        // A failed rehydrate (state undefined) or a Keystore read that
+        // throws or hangs (seen after reinstalls on some devices) must not
+        // hold the app there.
+        const done = () => useAppStore.getState().setHydrated(true);
+        const fallback = setTimeout(done, 3000);
+        import('expo-secure-store')
+          .then(SecureStore => SecureStore.getItemAsync('auth_token'))
+          .then(token => {
+            if (token) useAppStore.setState({ token });
+          })
+          .catch(() => {})
+          .finally(() => {
+            clearTimeout(fallback);
+            done();
           });
-        }
       },
     }
   )

@@ -59,6 +59,18 @@ const canonicalQuery = (params: any): string => {
 };
 
 // Request interceptor — attach JWT and Request Signature
+// The nonce only has to be unique (the backend rejects a reused one); it is
+// not a secret, the HMAC is. CryptoJS.lib.WordArray.random needs
+// crypto.getRandomValues, which React Native doesn't provide, so it threw and
+// every request failed before being sent.
+let nonceCounter = 0;
+const makeNonce = (): string => {
+  nonceCounter = (nonceCounter + 1) % 0x10000;
+  let rand = '';
+  for (let i = 0; i < 4; i++) rand += Math.floor(Math.random() * 0x100000000).toString(16).padStart(8, '0');
+  return `${rand}${Date.now().toString(16)}${nonceCounter.toString(16).padStart(4, '0')}`.slice(0, 64);
+};
+
 apiClient.interceptors.request.use((config) => {
   const token = useAppStore.getState().token;
   if (token) {
@@ -66,10 +78,10 @@ apiClient.interceptors.request.use((config) => {
   }
 
   const timestamp = Date.now().toString();
-  // 128 bits from CryptoJS's PRNG. The previous nonce was two slices of
-  // Math.random().toString(36), which has far less entropy than it looks —
-  // collisions there surface as a spurious "replay attack detected" 401.
-  const nonce = CryptoJS.lib.WordArray.random(16).toString(CryptoJS.enc.Hex);
+  // Random bits + time + a per-process counter: a collision would surface as
+  // a spurious "replay attack detected" 401, so uniqueness can't depend on
+  // randomness alone.
+  const nonce = makeNonce();
   config.headers['x-api-timestamp'] = timestamp;
   config.headers['x-api-nonce'] = nonce;
 
