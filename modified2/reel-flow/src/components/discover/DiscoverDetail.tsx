@@ -178,7 +178,7 @@ export const DiscoverDetail: React.FC<Props> = ({ data, layout, onClose }) => {
             ) : null}
             
             <View style={styles.metaRow}>
-              <Animated.View style={{ transform: [{ scale: sourcePress.scale }] }}>
+              <Animated.View style={{ flexShrink: 1, marginRight: 12, transform: [{ scale: sourcePress.scale }] }}>
                 <Pressable
                   style={styles.sourcesPill}
                   onPress={handleOpenSource}
@@ -190,7 +190,7 @@ export const DiscoverDetail: React.FC<Props> = ({ data, layout, onClose }) => {
                     <View style={[styles.sourceCircle, { backgroundColor: '#FF3B30', zIndex: 2 }]} />
                     <View style={[styles.sourceCircle, { backgroundColor: '#007AFF', marginLeft: -8, zIndex: 1 }]} />
                   </View>
-                  <Text style={styles.sourcesText}>{data.authorUsername || '1 Source'}</Text>
+                  <Text style={styles.sourcesText} numberOfLines={1}>{data.authorUsername || '1 Source'}</Text>
                   <ExternalLink color="rgba(255,255,255,0.6)" size={12} style={{ marginLeft: 6 }} />
                 </Pressable>
               </Animated.View>
@@ -352,6 +352,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255,255,255,0.2)',
   },
   sourcesText: {
+    flexShrink: 1,
     color: '#FFF',
     fontSize: 13,
     fontWeight: '500',

@@ -551,7 +551,10 @@ export const ShortItem = React.memo(forwardRef<ShortItemHandle, ShortItemProps>(
               height: playerHeight * (1 - GESTURE_ZONE_TOP_INSET - GESTURE_ZONE_BOTTOM_INSET),
             },
           ]}
-          pointerEvents={playing ? 'auto' : 'none'}
+          // Stays active while paused: a tap resumes through handleTap, and a
+          // vertical swipe must reach the feed. With 'none' the YouTube
+          // WebView took every touch on a paused video, so the feed couldn't
+          // be swiped to the next short.
           onPress={handleTap}
         />
       )}

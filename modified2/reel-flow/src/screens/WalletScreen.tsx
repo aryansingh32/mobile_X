@@ -1,7 +1,7 @@
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useShallow } from 'zustand/react/shallow';
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
-import { Animated, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, KeyboardAvoidingView, Platform } from 'react-native';
+import { Animated, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View, KeyboardAvoidingView, Platform, Modal } from 'react-native';
 import { COLORS, MOTION } from '../constants/theme';
 import { AuroraBackdrop, useFloatLoop } from '../components/ui/depth';
 import { Image } from 'expo-image';
@@ -102,7 +102,7 @@ const HERO_BLOBS = [
   { size: 220, color: COLORS.orange, intensity: 0.05, top: 40, left: -110 },
 ];
 
-export const WalletScreen = React.memo(() => {
+export const WalletScreen = React.memo(({ isFocused = true }: { isFocused?: boolean }) => {
   const mountedRef = React.useRef(true);
   React.useEffect(() => { return () => { mountedRef.current = false; } }, []);
   // One id per redemption modal open, reused for every submit attempt of that
@@ -504,6 +504,15 @@ export const WalletScreen = React.memo(() => {
     return () => { mounted = false; };
   }, [activeTab]);
 
+  // The tab stays mounted in the background, so coming back to it must
+  // revalidate: coins credited server-side meanwhile (approved tasks,
+  // affiliate purchases, ad rewards) otherwise never showed up here.
+  const wasFocusedRef = useRef(isFocused);
+  useEffect(() => {
+    if (isFocused && !wasFocusedRef.current) loadData();
+    wasFocusedRef.current = isFocused;
+  }, [isFocused]);
+
   // useCallback so WalletCatalogCard (React.memo'd) can keep a stable
   // onSelect prop across re-renders instead of re-rendering every card.
   const openRedeemModal = useCallback((item: any) => {
@@ -792,15 +801,24 @@ export const WalletScreen = React.memo(() => {
         <View style={{ height: 100 }} />
       </Animated.ScrollView>
 
+      {/* A Modal, not an in-screen overlay: the tab bar is rendered above
+          this screen, so an absolute overlay sat underneath it and the
+          Cancel/Confirm buttons were covered. */}
+      <Modal
+        visible={!!selectedItem}
+        transparent
+        animationType="fade"
+        statusBarTranslucent
+        onRequestClose={() => { if (!submitting) { setSelectedItem(null); setDestinationId(''); } }}
+      >
       {selectedItem ? (
-        <View style={styles.redeemOverlay}>
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.redeemOverlay}>
           <View style={styles.redeemSheet}>
             <View style={styles.sheetTitleRow}>
               <View>
                 <Text style={styles.sheetTitle}>Redeem {selectedItem.name}</Text>
-                <View style={{flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center'}}>
-                  <VIBIcon size={12} style={{marginRight: 4}} />
-                  <Text style={styles.redeemHelp}>and INR values are driven by the admin economy config.</Text>
+                <View style={{flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap'}}>
+                  <Text style={styles.redeemHelp}>Every redemption is reviewed before it's sent.</Text>
                 </View>
               </View>
               <TouchableOpacity onPress={() => { setSelectedItem(null); setDestinationId(''); }} style={styles.closeBtn}>
@@ -848,17 +866,20 @@ export const WalletScreen = React.memo(() => {
               </TouchableOpacity>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       ) : null}
+      </Modal>
 
-      {successInfo ? (
-        <RedemptionSuccessScreen
-          itemName={successInfo.itemName}
-          coinsSpent={successInfo.coinsSpent}
-          detail={successInfo.detail}
-          onDone={() => setSuccessInfo(null)}
-        />
-      ) : null}
+      <Modal visible={!!successInfo} transparent animationType="fade" statusBarTranslucent onRequestClose={() => setSuccessInfo(null)}>
+        {successInfo ? (
+          <RedemptionSuccessScreen
+            itemName={successInfo.itemName}
+            coinsSpent={successInfo.coinsSpent}
+            detail={successInfo.detail}
+            onDone={() => setSuccessInfo(null)}
+          />
+        ) : null}
+      </Modal>
 
       <CoinRain
         visible={coinRain.visible}

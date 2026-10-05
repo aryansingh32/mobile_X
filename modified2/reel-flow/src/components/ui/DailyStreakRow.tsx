@@ -10,7 +10,10 @@ type DailyStreakRowProps = {
 };
 
 const DailyStreakRow = ({ streak, claimedToday, onClaim }: DailyStreakRowProps) => {
-  const currentDay = Math.min(7, Math.max(1, (streak % 7) || 7));
+  // The streak is synced on app open and already counts today, so day N of
+  // the 7-day cycle is ((streak - 1) % 7) + 1. A new user (streak 0) is on
+  // day 1 — `(streak % 7) || 7` put them on day 7 with every day ticked.
+  const currentDay = streak > 0 ? ((streak - 1) % 7) + 1 : 1;
   const bonus = Math.min(50, currentDay * 5);
   const claimScale = useRef(new Animated.Value(1)).current;
   const onClaimPressIn = () => {

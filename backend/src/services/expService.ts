@@ -48,8 +48,10 @@ export const updateStreak = async (userId: number) => {
   const todayStr = now.toISOString().split('T')[0];
   const lastLoginStr = lastLogin.toISOString().split('T')[0];
 
-  // Already claimed today
-  if (todayStr === lastLoginStr) {
+  // Already counted today. A brand-new user also has lastLogin = today (the
+  // column defaults to signup time) but streak 0 — their first check-in
+  // must count as day 1, not wait until tomorrow.
+  if (todayStr === lastLoginStr && user.streak > 0) {
     return { newStreak: user.streak, broken: false };
   }
 
@@ -59,7 +61,9 @@ export const updateStreak = async (userId: number) => {
   const diffDays = Math.round(diffTime / (1000 * 60 * 60 * 24));
 
   let newStreak = user.streak;
-  if (diffDays === 1) {
+  if (user.streak === 0) {
+    newStreak = 1; // first check-in
+  } else if (diffDays === 1) {
     newStreak++; // consecutive day
   } else if (diffDays > 1) {
     newStreak = 1; // broken streak
@@ -70,10 +74,16 @@ export const updateStreak = async (userId: number) => {
     return { newStreak: user.streak, broken: false };
   }
 
-  await prisma.user.update({
-    where: { id: userId },
+  // Conditional on the values read above, so two concurrent syncs on a new
+  // day can't both increment.
+  const updated = await prisma.user.updateMany({
+    where: { id: userId, streak: user.streak, lastLogin: user.lastLogin },
     data: { streak: newStreak, lastLogin: now },
   });
+  if (updated.count === 0) {
+    const fresh = await prisma.user.findUnique({ where: { id: userId }, select: { streak: true } });
+    return { newStreak: fresh?.streak ?? newStreak, broken: false };
+  }
 
   // Streak milestone rewards with concurrency locks (idempotency keys)
   if (newStreak === 7) {
@@ -98,5 +108,5 @@ export const updateStreak = async (userId: number) => {
     }
   }
 
-  return { newStreak, broken: diffDays > 1 };
+  return { newStreak, broken: user.streak > 0 && diffDays > 1 };
 };

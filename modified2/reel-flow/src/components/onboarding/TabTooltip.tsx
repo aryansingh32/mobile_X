@@ -16,19 +16,19 @@ const TOOLTIP_CONTENT: Record<string, { title: string; body: React.ReactNode }> 
   },
   hot: {
     title: 'Watch Shorts',
-    body: <View style={{flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap'}}><Text style={{color: '#FFF'}}>Watch shorts. Earn </Text><VIBIcon size={14} style={{ marginHorizontal: 2 }} /><Text style={{color: '#FFF'}}> by watching sponsored reward videos.</Text></View>,
+    body: <Text style={{color: '#FFF'}}>Watch shorts. Earn <VIBIcon size={14} style={{ marginHorizontal: 2, marginBottom: -2 }} /> by watching sponsored reward videos.</Text>,
   },
   rewards: {
     title: 'Complete Tasks for Big Rewards',
-    body: <View style={{flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap'}}><Text style={{color: '#FFF'}}>Finish tasks from our partners to earn up to 500 </Text><VIBIcon size={14} style={{ marginHorizontal: 2 }} /><Text style={{color: '#FFF'}}> per task. More tasks unlock as you level up.</Text></View>,
+    body: <Text style={{color: '#FFF'}}>Finish tasks from our partners to earn <VIBIcon size={14} style={{ marginHorizontal: 2, marginBottom: -2 }} />. Each task shows its reward, added once the task is verified.</Text>,
   },
   wallet: {
     title: 'Your Earnings, Your Choice',
-    body: <View style={{flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap'}}><Text style={{color: '#FFF'}}>Redeem your </Text><VIBIcon size={14} style={{ marginHorizontal: 2 }} /><Text style={{color: '#FFF'}}> for UPI cash, gift vouchers, or merchandise. Minimum withdrawal is 500 </Text><VIBIcon size={14} style={{ marginHorizontal: 2 }} /><Text style={{color: '#FFF'}}>.</Text></View>,
+    body: <Text style={{color: '#FFF'}}>Redeem your <VIBIcon size={14} style={{ marginHorizontal: 2, marginBottom: -2 }} /> for UPI cash, gift vouchers, or merchandise. Each reward shows how many <VIBIcon size={14} style={{ marginHorizontal: 2, marginBottom: -2 }} /> it needs.</Text>,
   },
   home: {
     title: 'Your Earnings Hub',
-    body: <View style={{flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap'}}><Text style={{color: '#FFF'}}>Track your streak, missions, and total earnings here. Complete daily missions for bonus XP and </Text><VIBIcon size={14} style={{ marginHorizontal: 2 }} /><Text style={{color: '#FFF'}}>.</Text></View>,
+    body: <Text style={{color: '#FFF'}}>Track your streak, missions, and total earnings here. Complete daily missions for bonus XP and <VIBIcon size={14} style={{ marginHorizontal: 2, marginBottom: -2 }} />.</Text>,
   },
 };
 

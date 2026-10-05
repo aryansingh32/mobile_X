@@ -581,9 +581,9 @@ function MainApp() {
           />
         );
       case 'rewards':
-        return <RewardsScreen />;
+        return <RewardsScreen isFocused={activeTab === 'rewards'} />;
       case 'wallet':
-        return <WalletScreen />;
+        return <WalletScreen isFocused={activeTab === 'wallet'} />;
       default:
         return null;
     }

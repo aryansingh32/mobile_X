@@ -21,7 +21,7 @@ import { getDeviceId } from '../utils/deviceSafety';
 import { getTabBarClearance } from '../components/BottomNavBar';
 import { PendingRewardsStrip } from '../components/ui/PendingRewardsStrip';
 
-export const RewardsScreen = React.memo(() => {
+export const RewardsScreen = React.memo(({ isFocused = true }: { isFocused?: boolean }) => {
   const insets = useSafeAreaInsets();
   const storeEnabled = useFeatureFlag('affiliate_store_enabled', false);
 
@@ -116,6 +116,14 @@ export const RewardsScreen = React.memo(() => {
     loadData(mounted);
     return () => { mounted = false; };
   }, [activeTab]);
+
+  // Kept mounted in the background: refresh on return so reviewed tasks and
+  // the balance are current.
+  const wasFocusedRef = useRef(isFocused);
+  useEffect(() => {
+    if (isFocused && !wasFocusedRef.current) loadData();
+    wasFocusedRef.current = isFocused;
+  }, [isFocused]);
 
   const onRefresh = () => {
     if (mountedRef.current) setRefreshing(true);
@@ -219,7 +227,11 @@ export const RewardsScreen = React.memo(() => {
     </View>
   );
 
-  const nextResetHours = Math.max(1, Math.ceil((new Date().setHours(24, 0, 0, 0) - Date.now()) / 3600000));
+  // Daily bonus and missions reset at UTC midnight on the backend (05:30 IST),
+  // not at local midnight.
+  const nowDate = new Date();
+  const nextUtcMidnight = Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth(), nowDate.getUTCDate() + 1);
+  const nextResetHours = Math.max(1, Math.ceil((nextUtcMidnight - nowDate.getTime()) / 3600000));
 
   return (
     <View style={styles.container}>
