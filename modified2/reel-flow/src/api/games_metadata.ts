@@ -18,6 +18,8 @@ export type GameMetadata = {
   thumbnail: string;
   accent: string;
   iconName: string;
+  /** Screen orientation the game is designed for (default portrait). */
+  orientation?: 'portrait' | 'landscape';
 };
 
 export const GAMES_METADATA: Record<string, GameMetadata> = {
@@ -30,31 +32,13 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "accent": "#F2994A",
     "iconName": "Gamepad2"
   },
-  "unforgetday": {
-    "id": "unforgetday",
-    "title": "A Day to Remember",
-    "subtitle": "Adventure",
-    "path": "unforgetday",
-    "thumbnail": "unforgetday/images/tabicon3.png",
-    "accent": "#FF4D1A",
-    "iconName": "Shield"
-  },
   "puzzle": {
     "id": "puzzle",
-    "title": "Jigsaw Puzzle Master",
+    "title": "Picture Puzzle",
     "subtitle": "Brain",
     "path": "puzzle",
     "thumbnail": "puzzle/assets/img/jinduBg.png",
     "accent": "#FF4D1A",
-    "iconName": "Brain"
-  },
-  "findpath": {
-    "id": "findpath",
-    "title": "Pathfinding Solver",
-    "subtitle": "Simulation",
-    "path": "findpath",
-    "thumbnail": "findpath/assets/hero.png",
-    "accent": "#27E1C1",
     "iconName": "Brain"
   },
   "minorminer": {
@@ -64,20 +48,22 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "path": "minorminer",
     "thumbnail": "minorminer/assets/img/player-speedo-warp.png",
     "accent": "#FFD700",
-    "iconName": "Gamepad2"
+    "iconName": "Gamepad2",
+    "orientation": "landscape"
   },
   "breakout3": {
     "id": "breakout3",
-    "title": "Brick Breaker 3D",
+    "title": "Brick Breaker",
     "subtitle": "Arcade",
     "path": "breakout3",
     "thumbnail": "breakout3/assets/breakout.png",
     "accent": "#27E1C1",
-    "iconName": "Gamepad2"
+    "iconName": "Gamepad2",
+    "orientation": "landscape"
   },
   "run": {
     "id": "run",
-    "title": "Running Man Challenge",
+    "title": "Dodge Run",
     "subtitle": "Casual",
     "path": "run",
     "thumbnail": "run/assets/run_bg.jpg",
@@ -86,16 +72,17 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
   },
   "fruit": {
     "id": "fruit",
-    "title": "Fruit Slasher",
+    "title": "Fruit Slice",
     "subtitle": "Action",
     "path": "fruit",
     "thumbnail": "fruit/assets/logo.png",
     "accent": "#B983FF",
-    "iconName": "Zap"
+    "iconName": "Zap",
+    "orientation": "landscape"
   },
   "charge": {
     "id": "charge",
-    "title": "Must Charge!",
+    "title": "Keep Charging",
     "subtitle": "Casual",
     "path": "charge",
     "thumbnail": "charge/assets/images/title11.png",
@@ -109,11 +96,12 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "path": "susliks",
     "thumbnail": "susliks/assets/bg.png",
     "accent": "#27E1C1",
-    "iconName": "Gamepad2"
+    "iconName": "Gamepad2",
+    "orientation": "landscape"
   },
   "petparty": {
     "id": "petparty",
-    "title": "Egg Party Dash",
+    "title": "Pet Pop Party",
     "subtitle": "Casual",
     "path": "petparty",
     "thumbnail": "petparty/assets/images/game/fullscreen_icon.png",
@@ -138,15 +126,6 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "accent": "#6B8CFF",
     "iconName": "Brain"
   },
-  "russianblock": {
-    "id": "russianblock",
-    "title": "Classic Tetris",
-    "subtitle": "Puzzle",
-    "path": "russianblock",
-    "thumbnail": "russianblock/img/Tetris Clone Logo.png",
-    "accent": "#56CCF2",
-    "iconName": "Brain"
-  },
   "tank": {
     "id": "tank",
     "title": "Modern Tank Battle",
@@ -154,11 +133,12 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "path": "tank",
     "thumbnail": "tank/assets/img/player1.png",
     "accent": "#B983FF",
-    "iconName": "Zap"
+    "iconName": "Zap",
+    "orientation": "landscape"
   },
   "getcockscomb": {
     "id": "getcockscomb",
-    "title": "Catch the Rooster Comb",
+    "title": "Catch the Crests",
     "subtitle": "Casual",
     "path": "getcockscomb",
     "thumbnail": "getcockscomb/assets/images/title.png",
@@ -176,7 +156,7 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
   },
   "allalive": {
     "id": "allalive",
-    "title": "One Must Die",
+    "title": "Nobody Dies",
     "subtitle": "Action",
     "path": "allalive",
     "thumbnail": "allalive/assets/background.jpg",
@@ -185,21 +165,13 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
   },
   "fctank": {
     "id": "fctank",
-    "title": "NES Battle City",
+    "title": "Tank Defense",
     "subtitle": "Action",
     "path": "fctank",
     "thumbnail": "fctank/assets/logo.jpg",
     "accent": "#56CCF2",
-    "iconName": "Zap"
-  },
-  "wipeglass": {
-    "id": "wipeglass",
-    "title": "Glass Cleaning Challenge",
-    "subtitle": "Casual",
-    "path": "wipeglass",
-    "thumbnail": "wipeglass/assets/park-bg.jpg",
-    "accent": "#FF4D1A",
-    "iconName": "Gamepad2"
+    "iconName": "Zap",
+    "orientation": "landscape"
   },
   "40963": {
     "id": "40963",
@@ -209,42 +181,6 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "thumbnail": "40963/assets/sprites/logo.png",
     "accent": "#6B8CFF",
     "iconName": "Brain"
-  },
-  "hearthstone": {
-    "id": "hearthstone",
-    "title": "Hearthstone Card Arena",
-    "subtitle": "Card",
-    "path": "hearthstone",
-    "thumbnail": "hearthstone/assets/attack_icon.png",
-    "accent": "#27E1C1",
-    "iconName": "Gamepad2"
-  },
-  "pixelstar": {
-    "id": "pixelstar",
-    "title": "Retro Star Catch",
-    "subtitle": "Arcade",
-    "path": "pixelstar",
-    "thumbnail": "",
-    "accent": "#27E1C1",
-    "iconName": "Gamepad2"
-  },
-  "blindmoon": {
-    "id": "blindmoon",
-    "title": "Blind Moon AVG",
-    "subtitle": "Adventure",
-    "path": "blindmoon",
-    "thumbnail": "blindmoon/assets/bg.png",
-    "accent": "#56CCF2",
-    "iconName": "Shield"
-  },
-  "doudizhu": {
-    "id": "doudizhu",
-    "title": "Landlord Poker Clash",
-    "subtitle": "Card",
-    "path": "doudizhu",
-    "thumbnail": "doudizhu/src/client/resources/imgs/background/t_bg.jpg",
-    "accent": "#56CCF2",
-    "iconName": "Gamepad2"
   },
   "nail": {
     "id": "nail",
@@ -257,21 +193,12 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
   },
   "seckill": {
     "id": "seckill",
-    "title": "Slash & Loot Quest",
+    "title": "Boss Rush",
     "subtitle": "Action",
     "path": "seckill",
     "thumbnail": "seckill/assets/backGround.png",
     "accent": "#7CFFB2",
     "iconName": "Zap"
-  },
-  "candytbc": {
-    "id": "candytbc",
-    "title": "Candy Monster Intermediate",
-    "subtitle": "Casual",
-    "path": "candytbc",
-    "thumbnail": "candytbc/assets/monster-cover.png",
-    "accent": "#7CFFB2",
-    "iconName": "Gamepad2"
   },
   "planewar": {
     "id": "planewar",
@@ -289,25 +216,18 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "path": "shoot",
     "thumbnail": "shoot/assets/bg.jpg",
     "accent": "#27E1C1",
-    "iconName": "Crosshair"
-  },
-  "blockdown": {
-    "id": "blockdown",
-    "title": "Falling Blocks",
-    "subtitle": "Arcade",
-    "path": "blockdown",
-    "thumbnail": "blockdown/assets/img/i.png",
-    "accent": "#FF4D1A",
-    "iconName": "Gamepad2"
+    "iconName": "Crosshair",
+    "orientation": "landscape"
   },
   "ballgame": {
     "id": "ballgame",
-    "title": "Billiards Clash",
+    "title": "Coin Hockey",
     "subtitle": "Sports",
     "path": "ballgame",
     "thumbnail": "ballgame/assets/yellow.png",
     "accent": "#FF4D1A",
-    "iconName": "Gamepad2"
+    "iconName": "Gamepad2",
+    "orientation": "landscape"
   },
   "knifehit3": {
     "id": "knifehit3",
@@ -320,7 +240,7 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
   },
   "twowar": {
     "id": "twowar",
-    "title": "Duo Kings Battle",
+    "title": "Twin Fighters",
     "subtitle": "Action",
     "path": "twowar",
     "thumbnail": "twowar/images/background.jpg",
@@ -329,7 +249,7 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
   },
   "jump": {
     "id": "jump",
-    "title": "Jump High",
+    "title": "Sky Jumper",
     "subtitle": "Arcade",
     "path": "jump",
     "thumbnail": "jump/images/bg.jpg",
@@ -338,37 +258,10 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
   },
   "eatball": {
     "id": "eatball",
-    "title": "Agario Ball Eater",
+    "title": "Ball Eater",
     "subtitle": "Casual",
     "path": "eatball",
     "thumbnail": "eatball/assets/logo.png",
-    "accent": "#6B8CFF",
-    "iconName": "Gamepad2"
-  },
-  "fubag": {
-    "id": "fubag",
-    "title": "Catch the Lucky Bags",
-    "subtitle": "Casual",
-    "path": "fubag",
-    "thumbnail": "fubag/assets/MainMenu.jpg",
-    "accent": "#FF4D1A",
-    "iconName": "Gamepad2"
-  },
-  "manna": {
-    "id": "manna",
-    "title": "Heavenly Blessings",
-    "subtitle": "Casual",
-    "path": "manna",
-    "thumbnail": "manna/images/background.jpg",
-    "accent": "#B983FF",
-    "iconName": "Gamepad2"
-  },
-  "marathon": {
-    "id": "marathon",
-    "title": "Community Marathon Run",
-    "subtitle": "Sports",
-    "path": "marathon",
-    "thumbnail": "marathon/assets/menu.png",
     "accent": "#6B8CFF",
     "iconName": "Gamepad2"
   },
@@ -379,7 +272,8 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "path": "collectstar",
     "thumbnail": "collectstar/assets/dude.png",
     "accent": "#56CCF2",
-    "iconName": "Gamepad2"
+    "iconName": "Gamepad2",
+    "orientation": "landscape"
   },
   "rpgdemo": {
     "id": "rpgdemo",
@@ -399,15 +293,6 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "accent": "#7CFFB2",
     "iconName": "Zap"
   },
-  "snap": {
-    "id": "snap",
-    "title": "Car Speed Radar Catch",
-    "subtitle": "Casual",
-    "path": "snap",
-    "thumbnail": "snap/assets/images/index-bg.jpg",
-    "accent": "#FFD700",
-    "iconName": "Gamepad2"
-  },
   "timberpig": {
     "id": "timberpig",
     "title": "Woodcutter Pig",
@@ -419,12 +304,13 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
   },
   "simplechess": {
     "id": "simplechess",
-    "title": "Classic Chess Board",
+    "title": "Alien Attack",
     "subtitle": "Brain",
     "path": "simplechess",
     "thumbnail": "simplechess/assets/images/logo.png",
     "accent": "#27E1C1",
-    "iconName": "Brain"
+    "iconName": "Brain",
+    "orientation": "landscape"
   },
   "attackonball": {
     "id": "attackonball",
@@ -453,24 +339,6 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "accent": "#56CCF2",
     "iconName": "Gamepad2"
   },
-  "crazybird": {
-    "id": "crazybird",
-    "title": "Crazy Bird",
-    "subtitle": "Arcade",
-    "path": "crazybird",
-    "thumbnail": "crazybird/assets/background.jpg",
-    "accent": "#B983FF",
-    "iconName": "Gamepad2"
-  },
-  "hitgraywolf3": {
-    "id": "hitgraywolf3",
-    "title": "Whack a Wolf",
-    "subtitle": "Arcade",
-    "path": "hitgraywolf3",
-    "thumbnail": "hitgraywolf3/assets/images/logo.png",
-    "accent": "#6B8CFF",
-    "iconName": "Gamepad2"
-  },
   "bottle3": {
     "id": "bottle3",
     "title": "Falling Bottles",
@@ -482,21 +350,13 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
   },
   "tacit": {
     "id": "tacit",
-    "title": "Perfect Telepathy Match",
+    "title": "Tacit",
     "subtitle": "Brain",
     "path": "tacit",
     "thumbnail": "tacit/assets/icons/missonicon_green_1.png",
     "accent": "#FFD700",
-    "iconName": "Brain"
-  },
-  "pacman": {
-    "id": "pacman",
-    "title": "Retro Pacman",
-    "subtitle": "Arcade",
-    "path": "pacman",
-    "thumbnail": "pacman/assets/pill16.png",
-    "accent": "#7CFFB2",
-    "iconName": "Gamepad2"
+    "iconName": "Brain",
+    "orientation": "landscape"
   },
   "starship": {
     "id": "starship",
@@ -505,11 +365,12 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "path": "starship",
     "thumbnail": "starship/assets/player.png",
     "accent": "#FF4D1A",
-    "iconName": "Brain"
+    "iconName": "Brain",
+    "orientation": "landscape"
   },
   "shenjingmao": {
     "id": "shenjingmao",
-    "title": "Trapping the Crazy Cat",
+    "title": "Trap the Cat",
     "subtitle": "Puzzle",
     "path": "shenjingmao",
     "thumbnail": "shenjingmao/assets/images/bg.jpg",
@@ -527,21 +388,12 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
   },
   "p2ball": {
     "id": "p2ball",
-    "title": "Physics Pinball",
+    "title": "Ball Blast",
     "subtitle": "Arcade",
     "path": "p2ball",
     "thumbnail": "p2ball/img/balls2.png",
     "accent": "#FF4D1A",
     "iconName": "Gamepad2"
-  },
-  "kupao": {
-    "id": "kupao",
-    "title": "Super Parkour Runner",
-    "subtitle": "Runner",
-    "path": "kupao",
-    "thumbnail": "kupao/assets/MainMenu.jpg",
-    "accent": "#FFD700",
-    "iconName": "Zap"
   },
   "skeletonguard": {
     "id": "skeletonguard",
@@ -550,16 +402,18 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "path": "skeletonguard",
     "thumbnail": "skeletonguard/assets/backgrounds/tower.png",
     "accent": "#7CFFB2",
-    "iconName": "Gamepad2"
+    "iconName": "Gamepad2",
+    "orientation": "landscape"
   },
   "magicplain": {
     "id": "magicplain",
-    "title": "Classic Bomber Man",
+    "title": "Bomb Plains",
     "subtitle": "Action",
     "path": "magicplain",
     "thumbnail": "magicplain/assets/tileset.png",
     "accent": "#B983FF",
-    "iconName": "Zap"
+    "iconName": "Zap",
+    "orientation": "landscape"
   },
   "getthestarforyou": {
     "id": "getthestarforyou",
@@ -572,7 +426,7 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
   },
   "eliminate": {
     "id": "eliminate",
-    "title": "Hero Match-3",
+    "title": "Hero Drop",
     "subtitle": "Puzzle",
     "path": "eliminate",
     "thumbnail": "eliminate/assets/sprites/tiles.png",
@@ -599,20 +453,11 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
   },
   "dinosaur": {
     "id": "dinosaur",
-    "title": "T-Rex Runner",
+    "title": "Dino Fruit Hunt",
     "subtitle": "Arcade",
     "path": "dinosaur",
     "thumbnail": "dinosaur/assets/images/BG.png",
     "accent": "#27E1C1",
-    "iconName": "Gamepad2"
-  },
-  "bike": {
-    "id": "bike",
-    "title": "Bicycle Racing",
-    "subtitle": "Racing",
-    "path": "bike",
-    "thumbnail": "bike/assets/MainMenu_bg.jpg",
-    "accent": "#FFD700",
     "iconName": "Gamepad2"
   },
   "downfloor": {
@@ -633,15 +478,6 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "accent": "#27E1C1",
     "iconName": "Gamepad2"
   },
-  "justshoot": {
-    "id": "justshoot",
-    "title": "Lakeside Shooters",
-    "subtitle": "Shooter",
-    "path": "justshoot",
-    "thumbnail": "justshoot/assets/MainMenu_logo.png",
-    "accent": "#FFD700",
-    "iconName": "Crosshair"
-  },
   "getogether": {
     "id": "getogether",
     "title": "Get Together",
@@ -649,15 +485,6 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "path": "getogether",
     "thumbnail": "getogether/assets/background.png",
     "accent": "#6B8CFF",
-    "iconName": "Gamepad2"
-  },
-  "learn3": {
-    "id": "learn3",
-    "title": "Phaser 3 Playground",
-    "subtitle": "Educational",
-    "path": "learn3",
-    "thumbnail": "learn3/assets/dude.png",
-    "accent": "#FF4D1A",
     "iconName": "Gamepad2"
   },
   "memory": {
@@ -668,15 +495,6 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "thumbnail": "memory/assets/background2.png",
     "accent": "#56CCF2",
     "iconName": "Brain"
-  },
-  "prize": {
-    "id": "prize",
-    "title": "Lucky Wheel Spin",
-    "subtitle": "Casual",
-    "path": "prize",
-    "thumbnail": "prize/assets/pin.png",
-    "accent": "#6B8CFF",
-    "iconName": "Gamepad2"
   },
   "maze": {
     "id": "maze",
@@ -698,7 +516,7 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
   },
   "flappybird": {
     "id": "flappybird",
-    "title": "Classic Flappy Bird",
+    "title": "Tap Bird",
     "subtitle": "Arcade",
     "path": "flappybird",
     "thumbnail": "flappybird/assets/title.png",
@@ -707,7 +525,7 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
   },
   "rhythm": {
     "id": "rhythm",
-    "title": "Beat Master Rhythm",
+    "title": "Rhythm Tap",
     "subtitle": "Music",
     "path": "rhythm",
     "thumbnail": "rhythm/image/beijing0006.png",
@@ -716,7 +534,7 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
   },
   "donottapwhitetile": {
     "id": "donottapwhitetile",
-    "title": "Dont Tap The White Tile",
+    "title": "Dark Tiles",
     "subtitle": "Arcade",
     "path": "donottapwhitetile",
     "thumbnail": "donottapwhitetile/assets/background.png",
@@ -741,15 +559,6 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "accent": "#6B8CFF",
     "iconName": "Gamepad2"
   },
-  "swordart": {
-    "id": "swordart",
-    "title": "Sword Art Arena",
-    "subtitle": "RPG",
-    "path": "swordart",
-    "thumbnail": "swordart/js/assets/TitleBg0.gif",
-    "accent": "#FFD700",
-    "iconName": "Shield"
-  },
   "getcoins3": {
     "id": "getcoins3",
     "title": "Gold Coins Collector",
@@ -757,15 +566,6 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "path": "getcoins3",
     "thumbnail": "getcoins3/assets/images/gold_bar.png",
     "accent": "#FF4D1A",
-    "iconName": "Gamepad2"
-  },
-  "catapult": {
-    "id": "catapult",
-    "title": "Slingshot Catapult",
-    "subtitle": "Arcade",
-    "path": "catapult",
-    "thumbnail": "catapult/assets/bg.jpg",
-    "accent": "#27E1C1",
     "iconName": "Gamepad2"
   },
   "jumpone": {
@@ -786,54 +586,9 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "accent": "#F2994A",
     "iconName": "Brain"
   },
-  "lottery": {
-    "id": "lottery",
-    "title": "Animal Roulette Wheel",
-    "subtitle": "Casual",
-    "path": "lottery",
-    "thumbnail": "lottery/assets/bg.jpg",
-    "accent": "#27E1C1",
-    "iconName": "Gamepad2"
-  },
-  "stardog": {
-    "id": "stardog",
-    "title": "Astral Space Dog",
-    "subtitle": "Arcade",
-    "path": "stardog",
-    "thumbnail": "stardog/assets/dude.png",
-    "accent": "#FF4D1A",
-    "iconName": "Gamepad2"
-  },
-  "flappybird3": {
-    "id": "flappybird3",
-    "title": "Flappy Bird 3D",
-    "subtitle": "Arcade",
-    "path": "flappybird3",
-    "thumbnail": "flappybird3/assets/title.png",
-    "accent": "#F2994A",
-    "iconName": "Gamepad2"
-  },
-  "learn": {
-    "id": "learn",
-    "title": "Phaser Demos",
-    "subtitle": "Educational",
-    "path": "learn",
-    "thumbnail": "learn/assets/dude.png",
-    "accent": "#FFD700",
-    "iconName": "Gamepad2"
-  },
-  "randomdungeon": {
-    "id": "randomdungeon",
-    "title": "Dungeon Generator",
-    "subtitle": "RPG",
-    "path": "randomdungeon",
-    "thumbnail": "randomdungeon/assets/player.png",
-    "accent": "#F2994A",
-    "iconName": "Shield"
-  },
   "scaldfish": {
     "id": "scaldfish",
-    "title": "Lantern Hangout",
+    "title": "Lantern Stack",
     "subtitle": "Casual",
     "path": "scaldfish",
     "thumbnail": "scaldfish/assets/icon.jpg",
@@ -847,7 +602,8 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "path": "runrobot",
     "thumbnail": "runrobot/assets/apple-touch-icon.png",
     "accent": "#7CFFB2",
-    "iconName": "Zap"
+    "iconName": "Zap",
+    "orientation": "landscape"
   },
   "quickrush3": {
     "id": "quickrush3",
@@ -865,6 +621,7 @@ export const GAMES_METADATA: Record<string, GameMetadata> = {
     "path": "legendofwolf",
     "thumbnail": "legendofwolf/assets/images/menu-sprites2.png",
     "accent": "#FF4D1A",
-    "iconName": "Shield"
+    "iconName": "Shield",
+    "orientation": "landscape"
   }
 };

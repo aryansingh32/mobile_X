@@ -3,7 +3,7 @@
     "name": "ReelFlow",
     "slug": "reel-flow-native",
     "version": "1.1",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
@@ -13,7 +13,8 @@
       "backgroundColor": "#ffffff"
     },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "requireFullScreen": true
     },
     "android": {
       "package": "com.ascend.reelsapp",
@@ -81,6 +82,13 @@
           "includeSubdomains": true,
           "expiration": "",
           "pins": []
+        }
+      ],
+      "react-native-edge-to-edge",
+      [
+        "expo-screen-orientation",
+        {
+          "initialOrientation": "PORTRAIT_UP"
         }
       ]
     ]

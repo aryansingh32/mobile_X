@@ -127,6 +127,12 @@ async function seedAdPlacements() {
       skipFirstNActions: 0, adUnitKey: 'GAME_COMPLETION',
     },
     {
+      // Natural break: shown after a run ends (every Nth game over), never mid-play.
+      key: 'game_over_interstitial', screen: 'GAMES', adFormat: 'INTERSTITIAL',
+      intervalMin: 3, intervalMax: 3, cooldownSeconds: 120, maxPerSession: 8,
+      skipFirstNActions: 1, adUnitKey: 'GAME_COMPLETION',
+    },
+    {
       key: 'news_article_banner', screen: 'ARTICLE_DETAIL', adFormat: 'BANNER',
       intervalMin: 1, intervalMax: 1, cooldownSeconds: 0, maxPerSession: 20,
       skipFirstNActions: 0, adUnitKey: 'NEWS_BANNER',

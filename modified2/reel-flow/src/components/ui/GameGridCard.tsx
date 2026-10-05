@@ -6,6 +6,7 @@ import { Gamepad2 } from 'lucide-react-native';
 import { Shimmer } from './Shimmer';
 import { Game, thumbnailUrl } from '../../api/games';
 import { COLORS, RADIUS, TYPOGRAPHY } from '../../constants/theme';
+import { useGameStatsStore } from '../../store/useGameStatsStore';
 
 const windowWidth = Dimensions.get('window').width;
 const cardWidth = (windowWidth - 48) / 2; // 2 columns with 16 padding on sides and 16 gap
@@ -22,6 +23,7 @@ type Props = {
 const GameGridCardImpl = ({ game, onPress }: Props) => {
   const [imageLoaded, setImageLoaded] = useState(false);
   const Icon = game.icon || Gamepad2;
+  const best = useGameStatsStore((s) => s.games[game.id]?.best ?? null);
   const url = thumbnailUrl(game);
 
   return (
@@ -58,7 +60,9 @@ const GameGridCardImpl = ({ game, onPress }: Props) => {
       </View>
       <View style={styles.info}>
         <Text style={styles.title} numberOfLines={1}>{game.title}</Text>
-        <Text style={styles.subtitle} numberOfLines={1}>{game.subtitle}</Text>
+        <Text style={styles.subtitle} numberOfLines={1}>
+          {best !== null ? `${game.subtitle} · Best ${best.toLocaleString()}` : game.subtitle}
+        </Text>
         <View style={styles.playButton}>
           <Text style={styles.playButtonText}>PLAY</Text>
         </View>

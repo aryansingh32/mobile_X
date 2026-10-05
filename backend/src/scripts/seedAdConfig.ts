@@ -126,6 +126,19 @@ const AD_PLACEMENTS = [
     adUnitKey: 'GAME_COMPLETION',
   },
   {
+    // Natural break: shown after a run ends (every Nth game over), never mid-play.
+    key: 'game_over_interstitial',
+    screen: 'GAMES',
+    adFormat: 'INTERSTITIAL',
+    enabled: true,
+    intervalMin: 3,
+    intervalMax: 3,
+    cooldownSeconds: 120,
+    maxPerSession: 8,
+    skipFirstNActions: 1,
+    adUnitKey: 'GAME_COMPLETION',
+  },
+  {
     key: 'news_article_banner',
     screen: 'ARTICLE_DETAIL',
     adFormat: 'BANNER',

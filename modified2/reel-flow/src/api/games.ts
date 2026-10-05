@@ -10,6 +10,7 @@ export type Game = {
   path: string;
   thumbnail: string;
   accent: string;
+  orientation: 'portrait' | 'landscape';
   icon?: any; // lucide icon
 };
 
@@ -27,6 +28,7 @@ export const fetchGamesFromOrigin = async (): Promise<Game[]> => {
         path: meta.path,
         thumbnail: meta.thumbnail,
         accent: meta.accent,
+        orientation: meta.orientation ?? 'portrait',
         icon: ICON_MAP[meta.iconName] || Gamepad2,
       };
     });
@@ -49,15 +51,20 @@ export const fetchGamesFromOrigin = async (): Promise<Game[]> => {
       const titleText = match[2];
       
       const meta = GAMES_METADATA[id];
-      
+      // Only curated games: each one in GAMES_METADATA has been checked to
+      // load, fit the screen and be playable by touch. Anything else on the
+      // arcade index (demos, half-ported or server-dependent games) is skipped.
+      if (!meta) continue;
+
       games.push({
         id,
-        title: meta?.title || (titleText.charAt(0).toUpperCase() + titleText.slice(1)),
-        subtitle: meta?.subtitle || 'Arcade Game',
-        path: id,
-        thumbnail: meta?.thumbnail || '',
-        accent: meta?.accent || '#FFD700',
-        icon: meta ? (ICON_MAP[meta.iconName] || Gamepad2) : Gamepad2,
+        title: meta.title || (titleText.charAt(0).toUpperCase() + titleText.slice(1)),
+        subtitle: meta.subtitle || 'Arcade Game',
+        path: meta.path,
+        thumbnail: meta.thumbnail || '',
+        accent: meta.accent || '#FFD700',
+        orientation: meta.orientation ?? 'portrait',
+        icon: ICON_MAP[meta.iconName] || Gamepad2,
       });
     }
     

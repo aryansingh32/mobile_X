@@ -4,6 +4,7 @@ import { View, Text, StyleSheet, FlatList, TouchableOpacity, Platform } from 're
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { useAppStore } from '../store/useAppStore';
+import { levelFromXp, useGameStatsStore } from '../store/useGameStatsStore';
 import { fetchGamesFromOrigin, Game } from '../api/games';
 import { GamePlayerOverlay, GamePlayerOverlayHandle } from '../components/ui/GamePlayerOverlay';
 import { GameGridCard } from '../components/ui/GameGridCard';
@@ -20,6 +21,8 @@ export const GamesScreen = React.forwardRef<GamesScreenHandle, { onBack: () => v
   const [selectedGame, setSelectedGame] = useState<Game | null>(null);
   const { games, setGames, trackEvent } = useAppStore(useShallow(s => ({ games: s.games, setGames: s.setGames, trackEvent: s.trackEvent })));
   const [loading, setLoading] = useState(games.length === 0);
+  const xp = useGameStatsStore((s) => s.xp);
+  const progress = levelFromXp(xp);
   const playerRef = useRef<GamePlayerOverlayHandle>(null);
 
   useImperativeHandle(ref, () => ({
@@ -70,6 +73,13 @@ export const GamesScreen = React.forwardRef<GamesScreenHandle, { onBack: () => v
         <View style={styles.headerCopy}>
           <Text style={styles.kicker}>Arcade</Text>
           <Text style={styles.title}>All Games ({games.length})</Text>
+        </View>
+        <View style={styles.levelBox} accessibilityLabel={`Arcade level ${progress.level}`}>
+          <Text style={styles.levelText}>Lv {progress.level}</Text>
+          <View style={styles.levelTrack}>
+            <View style={[styles.levelFill, { width: `${Math.round((progress.into / progress.needed) * 100)}%` }]} />
+          </View>
+          <Text style={styles.levelXp}>{progress.into}/{progress.needed} XP</Text>
         </View>
       </View>
 
@@ -130,6 +140,34 @@ const styles = StyleSheet.create({
   },
   headerCopy: {
     marginLeft: 12,
+    flex: 1,
+  },
+  levelBox: {
+    alignItems: 'flex-end',
+    minWidth: 92,
+  },
+  levelText: {
+    color: '#FFD700',
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  levelTrack: {
+    width: 92,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    marginTop: 4,
+    overflow: 'hidden',
+  },
+  levelFill: {
+    height: '100%',
+    backgroundColor: '#FFD700',
+  },
+  levelXp: {
+    color: 'rgba(255,255,255,0.5)',
+    fontSize: 10,
+    fontWeight: '700',
+    marginTop: 3,
   },
   kicker: {
     color: '#FFD700',

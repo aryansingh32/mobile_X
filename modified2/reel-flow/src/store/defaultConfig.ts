@@ -87,6 +87,18 @@ export const BUNDLED_DEFAULT_CONFIG: RemoteConfigPayload = {
       skipFirstNActions: 0,
       adUnitKey: 'GAME_COMPLETION',
     },
+    // Natural break after a run ends (every Nth game over), never mid-play.
+    game_over_interstitial: {
+      screen: 'GAMES',
+      adFormat: 'INTERSTITIAL',
+      enabled: true,
+      intervalMin: 3,
+      intervalMax: 3,
+      cooldownSeconds: 120,
+      maxPerSession: 8,
+      skipFirstNActions: 1,
+      adUnitKey: 'GAME_COMPLETION',
+    },
     news_article_banner: {
       screen: 'ARTICLE_DETAIL',
       adFormat: 'BANNER',
