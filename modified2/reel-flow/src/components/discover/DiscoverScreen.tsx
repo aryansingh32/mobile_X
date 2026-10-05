@@ -45,6 +45,7 @@ export const DiscoverScreen: React.FC = React.memo(() => {
   const [fetchingMore, setFetchingMore] = useState(false);
   const [cursor, setCursor] = useState<number | null>(null);
   const [error, setError] = useState('');
+  const [pageError, setPageError] = useState(false);
   
   const [categories, setCategories] = useState<{name: string, imageUrl?: string}[]>([]);
   const [sources, setSources] = useState<{name: string, imageUrl?: string}[]>([]);
@@ -115,6 +116,7 @@ export const DiscoverScreen: React.FC = React.memo(() => {
     abortControllerRef.current = controller;
     try {
       setError('');
+      setPageError(false);
       if (isLoadMore) setFetchingMore(true);
       else setLoading(true);
 
@@ -127,7 +129,7 @@ export const DiscoverScreen: React.FC = React.memo(() => {
       let fetchedItems: any[] = (res?.data || []).map((item: any) => {
         const date = new Date(item.publishedAt || Date.now());
         const diffMs = Date.now() - date.getTime();
-        const diffHrs = Math.floor(diffMs / (1000 * 60 * 60));
+        const diffHrs = Math.max(0, Math.floor(diffMs / (1000 * 60 * 60)));
         let timeAgo = diffHrs > 24 ? `${Math.floor(diffHrs / 24)}d ago` : `${diffHrs}h ago`;
         if (diffHrs === 0) timeAgo = 'Just now';
 
@@ -195,8 +197,8 @@ export const DiscoverScreen: React.FC = React.memo(() => {
       // left to update.
       if (axios.isCancel(error)) return;
       if (isLoadMore) {
-        // Pagination error: don't destroy the feed — just show the error state
-        // and the footer's retry. The user's existing items remain visible.
+        // Pagination error: keep the feed and show the footer's retry.
+        setPageError(true);
       } else {
         setError('Could not load stories.');
       }
@@ -366,8 +368,9 @@ export const DiscoverScreen: React.FC = React.memo(() => {
         unsubscribeClosed();
         unsubscribeError();
 
-        // Trigger shatter animation instead of immediate removal
-        if (currentAdCardId.current) {
+        // Only a card whose reward was earned shatters away; closing the ad
+        // early leaves the card in the feed so it can be tried again.
+        if (currentAdCardId.current && watchedAdIds.current.has(currentAdCardId.current)) {
           setShatteringAdId(currentAdCardId.current);
           watchedAdIds.current.delete(currentAdCardId.current);
         }
@@ -521,7 +524,7 @@ export const DiscoverScreen: React.FC = React.memo(() => {
             ListFooterComponent={
               <View style={{ height: OFFSET, alignItems: 'center', justifyContent: 'flex-start' }}>
                 {fetchingMore && <ShimmerCard />}
-                {error && data.length > 0 && (
+                {pageError && !fetchingMore && data.length > 0 && (
                   <TouchableOpacity
                     style={styles.paginationRetryBtn}
                     onPress={() => loadData(true)}

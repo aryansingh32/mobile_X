@@ -91,6 +91,12 @@ export const findFlaggedDevice = async (userId: number) =>
  * otherwise fall back to the lowest-paying candidate. That makes escalation
  * impossible while still paying the correct rate for the inventory that ran.
  */
+/** "ca-app-pub-123/456" and "456" both → "456". */
+export const adUnitNumber = (unit: string): string => {
+  const trimmed = unit.trim();
+  return trimmed.slice(trimmed.lastIndexOf('/') + 1);
+};
+
 const resolveAdTypeFromAdUnit = async (
   adUnitId: string | null,
   claimedAdType: string,
@@ -108,7 +114,10 @@ const resolveAdTypeFromAdUnit = async (
   const configs = await prisma.appConfig.findMany({ where: { key: { in: configKeys } } });
   // Every config key holding this unit, not just one: several keys can point at
   // the same AdMob unit, and a value->key Map silently kept an arbitrary one.
-  const matchedKeys = new Set(configs.filter((c) => c.value.trim() === adUnitId.trim()).map((c) => c.key));
+  // Google sends only the unit number ("2747237135"), while config stores the
+  // full ID ("ca-app-pub-123/2747237135"), so compare the unit numbers.
+  const signedUnit = adUnitNumber(adUnitId);
+  const matchedKeys = new Set(configs.filter((c) => adUnitNumber(c.value) === signedUnit).map((c) => c.key));
 
   if (matchedKeys.size === 0) {
     logger.warn('SSV ad_unit did not match any configured ad unit', { adUnitId, claimedAdType, userId });
@@ -146,9 +155,38 @@ const resolveAdTypeFromAdUnit = async (
   return safest;
 };
 
+// Google's published SSV verifier keys:
+// https://developers.google.com/admob/android/ssv#fetch_public_keys
+// (The old ".../reward/verifier/keys.json" path is a 404, so no callback could
+// ever be verified.)
+export const ADMOB_SSV_KEYS_URL = 'https://www.gstatic.com/admob/reward/verifier-keys.json';
+
+/**
+ * Verifies an AdMob SSV callback's ECDSA-SHA256 signature. `rawQuery` is the
+ * query string exactly as received; Google signs everything before
+ * `&signature=` (signature and key_id are always the last two parameters).
+ */
+export const verifySsvSignature = (rawQuery: string, signature: string, pem: string): boolean => {
+  const signedIdx = rawQuery.indexOf('&signature=');
+  if (signedIdx <= 0) return false;
+  const verify = crypto.createVerify('SHA256');
+  verify.update(rawQuery.slice(0, signedIdx));
+  const base64Signature = signature.replace(/-/g, '+').replace(/_/g, '/');
+  try {
+    return verify.verify(pem, base64Signature, 'base64');
+  } catch {
+    return false;
+  }
+};
+
 const fetchGoogleKeys = (): Promise<any> => {
   return new Promise((resolve, reject) => {
-    const req = https.get('https://www.gstatic.com/admob/reward/verifier/keys.json', (res) => {
+    const req = https.get(ADMOB_SSV_KEYS_URL, (res) => {
+      if (res.statusCode !== 200) {
+        res.resume();
+        reject(new Error(`AdMob verifier keys request failed with HTTP ${res.statusCode}`));
+        return;
+      }
       let data = '';
       res.on('data', (chunk) => data += chunk);
       res.on('end', () => {
@@ -209,14 +247,7 @@ export const handleAdMobSSV = async (req: any, res: Response): Promise<void> => 
       return;
     }
 
-    const messageToVerify = urlStr.split('?')[1].split('&signature=')[0];
-
-    const verify = crypto.createVerify('SHA256');
-    verify.update(messageToVerify);
-    const base64Signature = signature.replace(/-/g, '+').replace(/_/g, '/');
-    const isValid = verify.verify(keyConfig.pem, base64Signature, 'base64');
-
-    if (!isValid) {
+    if (!verifySsvSignature(urlStr.slice(urlStr.indexOf('?') + 1), signature, keyConfig.pem)) {
       res.status(400).send('Invalid signature');
       return;
     }
@@ -363,7 +394,7 @@ export const handleAdMobSSV = async (req: any, res: Response): Promise<void> => 
 
     res.status(200).send(outcome);
   } catch (error: any) {
-    console.error('SSV Error:', error);
+    logger.error('SSV callback failed', { error: error?.message });
     res.status(500).send('Internal Server Error');
   }
 };

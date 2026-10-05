@@ -73,7 +73,10 @@ apiClient.interceptors.request.use((config) => {
   config.headers['x-api-timestamp'] = timestamp;
   config.headers['x-api-nonce'] = nonce;
 
-  const bodyString = config.data ? JSON.stringify(sortObjectKeys(config.data)) : '';
+  // An empty object (including one whose fields are all undefined) signs as
+  // '' — the backend sees an empty req.body and signs it that way.
+  const serialized = config.data ? JSON.stringify(sortObjectKeys(config.data)) : '';
+  const bodyString = serialized === '{}' ? '' : serialized;
 
   // The signature binds the method, path and query as well as the body, so a
   // captured signature can't be pointed at a different endpoint. Keep this

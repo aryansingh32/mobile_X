@@ -95,21 +95,25 @@ export const DiscoverDetail: React.FC<Props> = ({ data, layout, onClose }) => {
     outputRange: [0, 0, 1], // Delay content fading in until animation is halfway
   });
 
+  // Source URLs come from third-party RSS feeds: only ever hand http(s) links
+  // to the OS, never intent:/file:/custom schemes.
+  const safeSourceUrl = /^https?:\/\//i.test(data.sourceUrl || '') ? data.sourceUrl : '';
+
   const handleOpenSource = () => {
-    if (data.sourceUrl) {
+    if (safeSourceUrl) {
       triggerHaptic('impact-light');
-      Linking.openURL(data.sourceUrl).catch(err => console.error("Failed to open source URL", err));
+      Linking.openURL(safeSourceUrl).catch(err => console.error("Failed to open source URL", err));
     }
   };
 
   const handleShare = async () => {
-    if (!data.sourceUrl) return;
+    if (!safeSourceUrl) return;
     triggerHaptic('impact-light');
-    await Share.share({ message: `${data.title}\n${data.sourceUrl}`, url: data.sourceUrl });
+    await Share.share({ message: `${data.title}\n${safeSourceUrl}`, url: safeSourceUrl }).catch(() => {});
   };
 
   return (
-    <Modal transparent visible={isVisible} animationType="none" presentationStyle="overFullScreen">
+    <Modal transparent visible={isVisible} animationType="none" presentationStyle="overFullScreen" onRequestClose={onClose}>
       <Animated.View style={[styles.container, { transform: [{ translateY }], top: 0, left: 0, right: 0, bottom: 0, backgroundColor: themeColor }]}>
         
         {/* Sticky Header with Gradient Overlay */}
@@ -214,7 +218,7 @@ export const DiscoverDetail: React.FC<Props> = ({ data, layout, onClose }) => {
             </View>
 
             {/* Read Full Article Button */}
-            {data.sourceUrl ? (
+            {safeSourceUrl ? (
               <Animated.View style={{ transform: [{ scale: readFullPress.scale }] }}>
                 <Pressable
                   style={styles.readFullButton}
